@@ -2,6 +2,7 @@
 #include "components/Knob.hpp"
 #include "dsp/Timestretcher.hpp"
 #include "modules/Breakpoint/BufferPair.hpp"
+#include "modules/Breakpoint/TriggerTiming.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -83,21 +84,16 @@ struct Breakpoint : Module {
       advanceOutputSwitch();
     }
 
-    bool sync = syncTrigger.process(inputs[SYNC_INPUT].getVoltage());
-    bool reset = resetTrigger.process(inputs[RESET_INPUT].getVoltage());
-    if (sync || reset) {
-      clockDivider.reset();
-      timer.reset();
-    }
-
-    clockDivider.setDivision(params[DELAY_PARAM].getValue());
-    bool clockElapsed = clockTrigger.process(inputs[CLOCK_INPUT].getVoltage()) && clockDivider.process();
-    bool timeElapsed = timer.process(args.sampleTime) >= params[DELAY_PARAM].getValue();
-    bool trigger = reset || (getInput(CLOCK_INPUT).isConnected() ? clockElapsed : timeElapsed);
+    bool trigger = triggerTiming.process(
+      inputs[CLOCK_INPUT].getVoltage(),
+      getInput(CLOCK_INPUT).isConnected(),
+      inputs[SYNC_INPUT].getVoltage(),
+      inputs[RESET_INPUT].getVoltage(),
+      params[DELAY_PARAM].getValue(),
+      args.sampleTime
+    );
     lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
     if (trigger) {
-      clockDivider.reset();
-      timer.reset();
       if (isRendering && !bufferPair.isOutputSwitchPending()) {
         startPlayback();
       }
@@ -212,12 +208,7 @@ struct Breakpoint : Module {
   bool isRendering = false;
   float dryGain = 1.f;
   Timestretcher timestretcher;
-
-  dsp::SchmittTrigger clockTrigger;
-  dsp::SchmittTrigger syncTrigger;
-  dsp::SchmittTrigger resetTrigger;
-  dsp::ClockDivider clockDivider;
-  dsp::Timer timer;
+  breakpoint::TriggerTiming triggerTiming;
 };
 
 struct BreakpointWidget : app::ModuleWidget {
