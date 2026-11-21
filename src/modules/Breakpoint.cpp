@@ -22,6 +22,8 @@ struct Breakpoint : Module {
   enum InputId {
     AUDIO_INPUT,
     CLOCK_INPUT,
+    SYNC_INPUT,
+    RESET_INPUT,
     SPEED_CV_INPUT,
     NUM_INPUTS
   };
@@ -44,9 +46,10 @@ struct Breakpoint : Module {
   Breakpoint() {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
-    // TODO: Sync input
     configInput(AUDIO_INPUT, "Audio");
     configInput(CLOCK_INPUT, "Clock");
+    configInput(SYNC_INPUT, "Sync");
+    configInput(RESET_INPUT, "Reset");
 
     configOutput(MIX_OUTPUT, "Mix");
     configOutput(WET_OUTPUT, "Wet");
@@ -79,10 +82,17 @@ struct Breakpoint : Module {
       advancePendingOutputSwitch();
     }
 
+    bool sync = syncTrigger.process(inputs[SYNC_INPUT].getVoltage());
+    bool reset = resetTrigger.process(inputs[RESET_INPUT].getVoltage());
+    if (sync || reset) {
+      clockDivider.reset();
+      timer.reset();
+    }
+
     clockDivider.setDivision(params[DELAY_PARAM].getValue());
     bool clockElapsed = clockTrigger.process(inputs[CLOCK_INPUT].getVoltage()) && clockDivider.process();
     bool timeElapsed = timer.process(args.sampleTime) >= params[DELAY_PARAM].getValue();
-    bool trigger = getInput(CLOCK_INPUT).isConnected() ? clockElapsed : timeElapsed;
+    bool trigger = reset || (getInput(CLOCK_INPUT).isConnected() ? clockElapsed : timeElapsed);
     lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
     if (trigger) {
       clockDivider.reset();
@@ -252,6 +262,8 @@ struct Breakpoint : Module {
   Timestretcher timestretcher;
 
   dsp::SchmittTrigger clockTrigger;
+  dsp::SchmittTrigger syncTrigger;
+  dsp::SchmittTrigger resetTrigger;
   dsp::ClockDivider clockDivider;
   dsp::Timer timer;
 };
@@ -284,7 +296,9 @@ struct BreakpointWidget : app::ModuleWidget {
     d = 11;
     addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::AUDIO_INPUT));
     addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::CLOCK_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_CV_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SYNC_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::RESET_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 4, y)), module, Breakpoint::SPEED_CV_INPUT));
 
     x = 111.74;
     addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::MIX_OUTPUT));
