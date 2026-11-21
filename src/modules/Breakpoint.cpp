@@ -1,6 +1,7 @@
 #include "Bikeshed.hpp"
 #include "components/Knob.hpp"
 #include "dsp/Timestretcher.hpp"
+#include "modules/Breakpoint/BufferPair.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -73,13 +74,13 @@ struct Breakpoint : Module {
     lights[MASK_LIGHT].setBrightness(masked ? 1.f : 0.f);
 
     float audioIn = inputs[AUDIO_INPUT].getVoltage();
-    if (!isCapturing) {
-      startCapture();
+    if (!isRendering) {
+      startRendering();
     }
-    if (isCapturing) {
+    if (isRendering) {
       timestretcher.pushInput(audioIn);
       timestretcher.render();
-      advancePendingOutputSwitch();
+      advanceOutputSwitch();
     }
 
     bool sync = syncTrigger.process(inputs[SYNC_INPUT].getVoltage());
@@ -97,8 +98,8 @@ struct Breakpoint : Module {
     if (trigger) {
       clockDivider.reset();
       timer.reset();
-      if (isCapturing && pendingOutputSlot < 0) {
-        finishCapture();
+      if (isRendering && !bufferPair.isOutputSwitchPending()) {
+        startPlayback();
       }
     }
 
@@ -119,11 +120,10 @@ struct Breakpoint : Module {
 
   void onSampleRateChange(const SampleRateChangeEvent& e) override {
     timestretcher.setSampleRate(e.sampleRate);
-    // The active playback generation remains valid. Start a new capture with
+    // The active playback generation remains valid. Start rendering into a
     // a stretcher configured for the new rate on the next sample.
-    isCapturing = false;
-    pendingOutputSlot = -1;
-    renderSlot = playbackSlot >= 0 ? 1 - playbackSlot : 0;
+    isRendering = false;
+    bufferPair.resetForSampleRateChange();
   }
 
   float getLatchedPlaybackSpeed() {
@@ -131,77 +131,44 @@ struct Breakpoint : Module {
     return clamp(params[SPEED_PARAM].getValue() + speedCv, 0.125f, 16.f);
   }
 
-  void startCapture() {
-    playbackSizes[renderSlot] = 0;
+  void startRendering() {
+    breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
+    renderBuffer.clear();
     timestretcher.setPlaybackSpeed(getLatchedPlaybackSpeed());
-    timestretcher.setOutputBuffer(playbackBuffers[renderSlot], bufferSize);
-    isCapturing = true;
+    timestretcher.setOutputBuffer(renderBuffer.getSamples(), renderBuffer.getCapacity());
+    isRendering = true;
   }
 
-  void finishCapture() {
+  void startPlayback() {
     timestretcher.finish();
-    playbackSizes[renderSlot] = timestretcher.getRenderedSampleCount();
-    if (playbackSizes[renderSlot] == 0) {
+    bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
+    if (bufferPair.getRenderBuffer().getRenderedSampleCount() == 0) {
       return;
     }
 
-    fadeSlot = playbackSlot;
-    fadeIndex = playbackIndex;
-    fadeSampleCount = (fadeSlot >= 0 && fadeIndex < playbackSizes[fadeSlot])
-      ? std::min<size_t>(transitionSamples, playbackSizes[fadeSlot] - fadeIndex)
-      : 0;
-    playbackSlot = renderSlot;
-    playbackIndex = 0;
-    transitionRemaining = static_cast<int>(fadeSampleCount);
-    pendingOutputSlot = 1 - renderSlot;
-    inputSamplesUntilOutputSwitch = timestretcher.getInputLatencySampleCount();
+    bufferPair.startPlayback(transitionSamples, timestretcher.getInputLatencySampleCount());
     // The newly latched rate applies to the stream immediately. During the
     // pending window its output extends the old playback buffer; after the
     // switch it fills the new logical capture buffer.
     timestretcher.setPlaybackSpeed(getLatchedPlaybackSpeed());
-    if (inputSamplesUntilOutputSwitch == 0) {
-      switchOutputBuffer();
+    if (timestretcher.getInputLatencySampleCount() == 0) {
+      completeOutputSwitch();
     }
   }
 
-  void advancePendingOutputSwitch() {
-    if (pendingOutputSlot < 0 || inputSamplesUntilOutputSwitch == 0) {
-      return;
-    }
-    if (--inputSamplesUntilOutputSwitch == 0) {
-      switchOutputBuffer();
+  void advanceOutputSwitch() {
+    if (bufferPair.advanceOutputSwitch()) {
+      completeOutputSwitch();
     }
   }
 
-  void switchOutputBuffer() {
+  void completeOutputSwitch() {
     // Keep a render block wholly within one logical capture generation.
     timestretcher.finish();
-    playbackSizes[renderSlot] = timestretcher.getRenderedSampleCount();
-    renderSlot = pendingOutputSlot;
-    pendingOutputSlot = -1;
-    playbackSizes[renderSlot] = 0;
-    timestretcher.setOutputBuffer(playbackBuffers[renderSlot], bufferSize);
-  }
-
-  size_t getAvailableSampleCount(int slot) const {
-    if (slot == renderSlot) {
-      return timestretcher.getRenderedSampleCount();
-    }
-    return playbackSizes[slot];
-  }
-
-  float readSlot(int slot, size_t& index) {
-    if (slot < 0 || index >= getAvailableSampleCount(slot)) {
-      return 0.f;
-    }
-    return playbackBuffers[slot][index++];
-  }
-
-  float readFadeSample() {
-    if (fadeSlot < 0 || transitionRemaining <= 0) {
-      return 0.f;
-    }
-    return playbackBuffers[fadeSlot][fadeIndex++];
+    bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
+    bufferPair.completeOutputSwitch();
+    breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
+    timestretcher.setOutputBuffer(renderBuffer.getSamples(), renderBuffer.getCapacity());
   }
 
   float getPlaybackGain(size_t sampleIndex, size_t availableSampleCount) const {
@@ -215,24 +182,20 @@ struct Breakpoint : Module {
   }
 
   bool isWetActive() const {
-    return (playbackSlot >= 0 && playbackIndex < getAvailableSampleCount(playbackSlot)) ||
-      transitionRemaining > 0;
+    return bufferPair.isWetActive(timestretcher.getRenderedSampleCount());
   }
 
   float readWet() {
-    size_t playbackSampleIndex = playbackIndex;
-    size_t availablePlaybackSampleCount = playbackSlot >= 0 ? getAvailableSampleCount(playbackSlot) : 0;
-    float playback = readSlot(playbackSlot, playbackIndex) *
+    size_t playbackSampleIndex = bufferPair.getPlaybackSampleIndex();
+    size_t availablePlaybackSampleCount = bufferPair.getAvailablePlaybackSampleCount(
+      timestretcher.getRenderedSampleCount());
+    float playback = bufferPair.readPlaybackSample(timestretcher.getRenderedSampleCount()) *
       getPlaybackGain(playbackSampleIndex, availablePlaybackSampleCount);
-    if (transitionRemaining > 0) {
-      float previous = readFadeSample();
-      float t = 1.f - static_cast<float>(transitionRemaining) / fadeSampleCount;
+    if (bufferPair.getTransitionRemainingSampleCount() > 0) {
+      float previous = bufferPair.readFadeSample();
+      float t = bufferPair.getTransitionProgress();
       float result = std::cos(0.5f * M_PI * t) * previous + std::sin(0.5f * M_PI * t) * playback;
-      if (--transitionRemaining == 0) {
-        fadeSlot = -1;
-        fadeIndex = 0;
-        fadeSampleCount = 0;
-      }
+      bufferPair.advanceTransition();
       return result;
     }
     return playback;
@@ -242,22 +205,11 @@ struct Breakpoint : Module {
   // reserve 16 MiB; the outgoing playback tail is faded inline while its slot
   // is reused from the beginning for the next capture.
   static constexpr int bufferSize = 1 << 21;
-  static constexpr int outputBufferCount = 2;
   static constexpr int transitionSamples = 256;
   static constexpr int wetFadeSampleCount = 256;
   static constexpr float dryFadeTime = 0.005f;
-  float playbackBuffers[outputBufferCount][bufferSize];
-  size_t playbackSizes[outputBufferCount] = {};
-  int renderSlot = 0;
-  int playbackSlot = -1;
-  int fadeSlot = -1;
-  size_t playbackIndex = 0;
-  size_t fadeIndex = 0;
-  size_t fadeSampleCount = 0;
-  int transitionRemaining = 0;
-  int pendingOutputSlot = -1;
-  size_t inputSamplesUntilOutputSwitch = 0;
-  bool isCapturing = false;
+  breakpoint::BufferPair<bufferSize> bufferPair;
+  bool isRendering = false;
   float dryGain = 1.f;
   Timestretcher timestretcher;
 
