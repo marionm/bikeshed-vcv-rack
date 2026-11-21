@@ -27,8 +27,8 @@ struct Timestretcher {
   // Call once per audio sample. Rendering occurs when enough input has
   // accumulated for a bounded input/output work unit.
   void render();
-  // Render the remaining partial input block before freezing this generation.
-  void finish();
+  // Render any input that has not yet filled a complete work unit.
+  void flushInput();
 
   bool isOutputFull() const;
   size_t getInputLatencySampleCount() const;

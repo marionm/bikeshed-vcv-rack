@@ -66,7 +66,7 @@ void Timestretcher::render() {
   renderInputBlock(inputSamplesForOutputBlock);
 }
 
-void Timestretcher::finish() {
+void Timestretcher::flushInput() {
   if (!acceptingInput || bufferedInputSampleCount == 0) {
     return;
   }

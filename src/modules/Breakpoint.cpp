@@ -136,7 +136,7 @@ struct Breakpoint : Module {
   }
 
   void startPlayback() {
-    timestretcher.finish();
+    timestretcher.flushInput();
     bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
     if (bufferPair.getRenderBuffer().getRenderedSampleCount() == 0) {
       return;
@@ -160,7 +160,7 @@ struct Breakpoint : Module {
 
   void completeOutputSwitch() {
     // Keep a render block wholly within one logical capture generation.
-    timestretcher.finish();
+    timestretcher.flushInput();
     bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
     bufferPair.completeOutputSwitch();
     breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
