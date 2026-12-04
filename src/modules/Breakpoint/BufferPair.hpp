@@ -26,13 +26,23 @@ struct BufferPair {
     return getAvailableSampleCount(playbackBufferIndex, activeRenderSampleCount);
   }
 
+  bool isPlaybackStillRendering() const {
+    return playbackBufferIndex == renderBufferIndex;
+  }
+
+  size_t getAvailableFadeSampleCount() const {
+    return fadeBufferIndex >= 0 ? buffers[fadeBufferIndex].getRenderedSampleCount() : 0;
+  }
+
   size_t getTransitionRemainingSampleCount() const {
     return transitionRemainingSampleCount;
   }
 
   float getTransitionProgress() const {
-    return 1.f - static_cast<float>(transitionRemainingSampleCount) /
-      transitionSampleCount;
+    return transitionSampleCount > 1
+      ? static_cast<float>(transitionSampleCount - transitionRemainingSampleCount) /
+        (transitionSampleCount - 1)
+      : 0.f;
   }
 
   bool isWetActive(size_t activeRenderSampleCount) const {
@@ -48,21 +58,32 @@ struct BufferPair {
   void resetForSampleRateChange() {
     pendingRenderBufferIndex = -1;
     renderBufferIndex = playbackBufferIndex >= 0 ? 1 - playbackBufferIndex : 0;
+    renderFollowsPlayback = false;
   }
 
-  void startPlayback(size_t transitionSampleLimit, size_t inputLatencySampleCount) {
+  bool startPlayback(size_t transitionSampleLimit, size_t inputLatencySampleCount,
+    bool playedLastSample) {
+    const bool continuesPlayback = renderFollowsPlayback && playedLastSample &&
+      playbackSampleIndex == buffers[playbackBufferIndex].getRenderedSampleCount() &&
+      buffers[playbackBufferIndex].getRenderedPlaybackSpeed() ==
+        getRenderBuffer().getRenderedPlaybackSpeed();
     fadeBufferIndex = playbackBufferIndex;
     fadeSampleIndex = playbackSampleIndex;
     transitionSampleCount = fadeBufferIndex >= 0 &&
       fadeSampleIndex < buffers[fadeBufferIndex].getRenderedSampleCount()
       ? std::min(transitionSampleLimit,
-        buffers[fadeBufferIndex].getRenderedSampleCount() - fadeSampleIndex)
+        getAvailableFadeSampleCount() - fadeSampleIndex)
       : 0;
+    if (transitionSampleCount == 1) {
+      transitionSampleCount = 0;
+    }
     playbackBufferIndex = renderBufferIndex;
     playbackSampleIndex = 0;
     transitionRemainingSampleCount = transitionSampleCount;
     pendingRenderBufferIndex = 1 - renderBufferIndex;
     inputSamplesUntilOutputSwitch = inputLatencySampleCount;
+    renderFollowsPlayback = false;
+    return continuesPlayback;
   }
 
   bool advanceOutputSwitch() {
@@ -73,22 +94,24 @@ struct BufferPair {
   }
 
   void completeOutputSwitch() {
+    // Signalsmith discards any further output once a buffer reaches capacity.
+    renderFollowsPlayback = getRenderBuffer().getRenderedSampleCount() <
+      getRenderBuffer().getCapacity();
     renderBufferIndex = pendingRenderBufferIndex;
     pendingRenderBufferIndex = -1;
     getRenderBuffer().clear();
   }
 
   float readPlaybackSample(size_t activeRenderSampleCount) {
-    size_t availableSampleCount = getAvailableSampleCount(
-      playbackBufferIndex, activeRenderSampleCount);
-    if (playbackBufferIndex < 0 || playbackSampleIndex >= availableSampleCount) {
+    size_t availableSampleCount = getAvailablePlaybackSampleCount(activeRenderSampleCount);
+    if (playbackSampleIndex >= availableSampleCount) {
       return 0.f;
     }
     return buffers[playbackBufferIndex].getSample(playbackSampleIndex++);
   }
 
   float readFadeSample() {
-    if (fadeBufferIndex < 0 || transitionRemainingSampleCount == 0) {
+    if (fadeSampleIndex >= getAvailableFadeSampleCount()) {
       return 0.f;
     }
     return buffers[fadeBufferIndex].getSample(fadeSampleIndex++);
@@ -126,6 +149,7 @@ private:
   size_t transitionSampleCount = 0;
   size_t transitionRemainingSampleCount = 0;
   size_t inputSamplesUntilOutputSwitch = 0;
+  bool renderFollowsPlayback = false;
 };
 
 } // namespace breakpoint

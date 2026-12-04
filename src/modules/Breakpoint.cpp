@@ -74,9 +74,9 @@ struct Breakpoint : Module {
     bool masked = params[MASK_PARAM].getValue() >= .5f;
     lights[MASK_LIGHT].setBrightness(masked ? 1.f : 0.f);
 
-    float audioIn = inputs[AUDIO_INPUT].getVoltage();
+    float audioIn = readAudioInput(args.sampleTime);
     if (!isRendering) {
-      startRendering();
+      startRendering(getLatchedPlaybackSpeed());
     }
     if (isRendering) {
       timestretcher.pushInput(audioIn);
@@ -95,11 +95,11 @@ struct Breakpoint : Module {
     lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
     if (trigger) {
       if (isRendering && !bufferPair.isOutputSwitchPending()) {
-        startPlayback();
+        startPlayback(getLatchedPlaybackSpeed());
       }
     }
 
-    float wetOut = readWet();
+    float wetOut = readWet(args.sampleTime);
     bool wetActive = isWetActive();
     float dryTarget = (wetActive && masked) ? 0.f : 1.f;
     float dryStep = args.sampleTime / dryFadeTime;
@@ -120,6 +120,27 @@ struct Breakpoint : Module {
     // a stretcher configured for the new rate on the next sample.
     isRendering = false;
     bufferPair.resetForSampleRateChange();
+    samplesSincePlaybackStart = 0;
+    previousTriggerInterval = 0;
+  }
+
+  float readAudioInput(float sampleTime) {
+    bool connected = inputs[AUDIO_INPUT].isConnected();
+    float voltage = connected ? inputs[AUDIO_INPUT].getVoltage() : 0.f;
+    if (connected != audioInputConnected) {
+      audioInputConnected = connected;
+      inputFadeStart = lastInputVoltage;
+      inputFadeProgress = 0.f;
+    }
+
+    // Apply cable fades before capture so the voltage step cannot be replayed.
+    if (inputFadeProgress < 1.f) {
+      float t = inputFadeProgress;
+      voltage = crossfade(inputFadeStart, voltage, t * t * (3.f - 2.f * t));
+      inputFadeProgress = std::min(1.f, t + sampleTime / inputFadeTime);
+    }
+    lastInputVoltage = voltage;
+    return voltage;
   }
 
   float getLatchedPlaybackSpeed() {
@@ -127,26 +148,40 @@ struct Breakpoint : Module {
     return clamp(params[SPEED_PARAM].getValue() + speedCv, 0.125f, 16.f);
   }
 
-  void startRendering() {
+  void startRendering(float playbackSpeed) {
     breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
     renderBuffer.clear();
-    timestretcher.setPlaybackSpeed(getLatchedPlaybackSpeed());
+    renderBuffer.setRenderedPlaybackSpeed(playbackSpeed);
+    timestretcher.setPlaybackSpeed(playbackSpeed);
     timestretcher.setOutputBuffer(renderBuffer.getSamples(), renderBuffer.getCapacity());
     isRendering = true;
   }
 
-  void startPlayback() {
+  void startPlayback(float nextPlaybackSpeed) {
     timestretcher.flushInput();
     bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
     if (bufferPair.getRenderBuffer().getRenderedSampleCount() == 0) {
       return;
     }
 
-    bufferPair.startPlayback(transitionSamples, timestretcher.getInputLatencySampleCount());
+    fadeInOutgoing = fadeInPlayback;
+    outgoingFadeAge = samplesSincePlaybackStart;
+    outgoingEndGain = playbackEndGain;
+    bool continuesPlayback = bufferPair.startPlayback(transitionSamples,
+      timestretcher.getInputLatencySampleCount(), playedLastSample);
+    fadeInPlayback = !continuesPlayback && bufferPair.getTransitionRemainingSampleCount() == 0;
+    previousTriggerInterval = samplesSincePlaybackStart;
+    samplesSincePlaybackStart = 0;
+    playbackEndGain = 1.f;
+    if (fadeInPlayback && playedLastSample &&
+        bufferPair.getTransitionRemainingSampleCount() == 0) {
+      startWetRelease();
+    }
     // The newly latched rate applies to the stream immediately. During the
     // pending window its output extends the old playback buffer; after the
     // switch it fills the new logical capture buffer.
-    timestretcher.setPlaybackSpeed(getLatchedPlaybackSpeed());
+    pendingRenderPlaybackSpeed = nextPlaybackSpeed;
+    timestretcher.setPlaybackSpeed(nextPlaybackSpeed);
     if (timestretcher.getInputLatencySampleCount() == 0) {
       completeOutputSwitch();
     }
@@ -164,36 +199,74 @@ struct Breakpoint : Module {
     bufferPair.getRenderBuffer().setRenderedSampleCount(timestretcher.getRenderedSampleCount());
     bufferPair.completeOutputSwitch();
     breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
+    renderBuffer.setRenderedPlaybackSpeed(pendingRenderPlaybackSpeed);
     timestretcher.setOutputBuffer(renderBuffer.getSamples(), renderBuffer.getCapacity());
   }
 
-  float getPlaybackGain(size_t sampleIndex, size_t availableSampleCount) const {
-    if (sampleIndex >= availableSampleCount) {
-      return 0.f;
-    }
-
-    float fadeIn = std::min(1.f, static_cast<float>(sampleIndex) / wetFadeSampleCount);
-    float fadeOut = std::min(1.f, static_cast<float>(availableSampleCount - sampleIndex) / wetFadeSampleCount);
-    return std::sin(0.5f * M_PI * std::min(fadeIn, fadeOut));
+  float getEdgeGain(double sampleCount, float fadeSampleCount) const {
+    float t = std::min(1.f, static_cast<float>(sampleCount) / fadeSampleCount);
+    return t * t * (3.f - 2.f * t);
   }
 
   bool isWetActive() const {
-    return bufferPair.isWetActive(timestretcher.getRenderedSampleCount());
+    return releaseRemainingSampleCount > 0 || hadWetAudio;
   }
 
-  float readWet() {
+  void startWetRelease() {
+    releaseVoltage = lastWetVoltage;
+    releaseRemainingSampleCount = wetReleaseSampleCount;
+  }
+
+  float readWet(float sampleTime) {
     size_t playbackSampleIndex = bufferPair.getPlaybackSampleIndex();
+    size_t renderedSampleCount = timestretcher.getRenderedSampleCount();
     size_t availablePlaybackSampleCount = bufferPair.getAvailablePlaybackSampleCount(
-      timestretcher.getRenderedSampleCount());
-    float playback = bufferPair.readPlaybackSample(timestretcher.getRenderedSampleCount()) *
-      getPlaybackGain(playbackSampleIndex, availablePlaybackSampleCount);
-    if (bufferPair.getTransitionRemainingSampleCount() > 0) {
-      float previous = bufferPair.readFadeSample();
-      float t = bufferPair.getTransitionProgress();
-      float result = std::cos(0.5f * M_PI * t) * previous + std::sin(0.5f * M_PI * t) * playback;
-      bufferPair.advanceTransition();
-      return result;
+      renderedSampleCount);
+    bool hasPlaybackSample = playbackSampleIndex < availablePlaybackSampleCount;
+    bool hasWetAudio = bufferPair.isWetActive(renderedSampleCount);
+    if (!hasWetAudio && hadWetAudio) {
+      startWetRelease();
     }
+
+    float edgeFadeSamples = edgeFadeTime / sampleTime;
+    float playback = bufferPair.readPlaybackSample(renderedSampleCount);
+    if (fadeInPlayback) {
+      playback *= getEdgeGain(samplesSincePlaybackStart, edgeFadeSamples);
+    }
+
+    // An external clock can vary. Leave the tail at full gain when it is
+    // expected to reach the next trigger so a contiguous join stays seamless.
+    float targetEndGain = 1.f;
+    if (hasPlaybackSample && !bufferPair.isPlaybackStillRendering()) {
+      double remainingSamples = availablePlaybackSampleCount - playbackSampleIndex;
+      if (samplesSincePlaybackStart + remainingSamples + edgeFadeSamples < previousTriggerInterval) {
+        targetEndGain = getEdgeGain(std::max(0.0, remainingSamples - 1.0), edgeFadeSamples);
+      }
+    }
+    float endGainStep = 2.f / edgeFadeSamples;
+    playbackEndGain += clamp(targetEndGain - playbackEndGain, -endGainStep, endGainStep);
+    playback *= playbackEndGain;
+
+    if (bufferPair.getTransitionRemainingSampleCount() > 0) {
+      float previousGain = fadeInOutgoing
+        ? getEdgeGain(outgoingFadeAge++, edgeFadeSamples)
+        : 1.f;
+      float previous = bufferPair.readFadeSample() * previousGain * outgoingEndGain;
+      float t = bufferPair.getTransitionProgress();
+      playback = std::cos(0.5f * M_PI * t) * previous + std::sin(0.5f * M_PI * t) * playback;
+      bufferPair.advanceTransition();
+    }
+
+    // Release from the last audible value when there is no tail to fade.
+    if (releaseRemainingSampleCount > 0) {
+      playback += releaseVoltage *
+        (static_cast<float>(releaseRemainingSampleCount) / wetReleaseSampleCount);
+      --releaseRemainingSampleCount;
+    }
+    playedLastSample = hasPlaybackSample;
+    hadWetAudio = hasWetAudio;
+    lastWetVoltage = playback;
+    ++samplesSincePlaybackStart;
     return playback;
   }
 
@@ -202,11 +275,30 @@ struct Breakpoint : Module {
   // is reused from the beginning for the next capture.
   static constexpr int bufferSize = 1 << 21;
   static constexpr int transitionSamples = 256;
-  static constexpr int wetFadeSampleCount = 256;
+  static constexpr int wetReleaseSampleCount = 256;
+  static constexpr float edgeFadeTime = 0.010f;
+  static constexpr float inputFadeTime = 0.005f;
   static constexpr float dryFadeTime = 0.005f;
   breakpoint::BufferPair<bufferSize> bufferPair;
   bool isRendering = false;
+  bool fadeInPlayback = true;
+  bool fadeInOutgoing = true;
+  size_t samplesSincePlaybackStart = 0;
+  size_t previousTriggerInterval = 0;
+  size_t outgoingFadeAge = 0;
+  float playbackEndGain = 1.f;
+  float outgoingEndGain = 1.f;
+  bool playedLastSample = false;
+  bool hadWetAudio = false;
+  int releaseRemainingSampleCount = 0;
+  float releaseVoltage = 0.f;
+  float lastWetVoltage = 0.f;
+  bool audioInputConnected = false;
+  float inputFadeStart = 0.f;
+  float inputFadeProgress = 1.f;
+  float lastInputVoltage = 0.f;
   float dryGain = 1.f;
+  float pendingRenderPlaybackSpeed = 1.f;
   Timestretcher timestretcher;
   breakpoint::TriggerTiming triggerTiming;
 };

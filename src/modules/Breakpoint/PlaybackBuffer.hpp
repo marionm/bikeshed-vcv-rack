@@ -23,8 +23,16 @@ struct PlaybackBuffer {
     return renderedSampleCount;
   }
 
+  float getRenderedPlaybackSpeed() const {
+    return renderedPlaybackSpeed;
+  }
+
   void setRenderedSampleCount(size_t sampleCount) {
     renderedSampleCount = sampleCount;
+  }
+
+  void setRenderedPlaybackSpeed(float playbackSpeed) {
+    renderedPlaybackSpeed = playbackSpeed;
   }
 
   void clear() {
@@ -38,6 +46,7 @@ struct PlaybackBuffer {
 private:
   float samples[Capacity];
   size_t renderedSampleCount = 0;
+  float renderedPlaybackSpeed = 1.f;
 };
 
 } // namespace breakpoint
