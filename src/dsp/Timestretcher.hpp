@@ -21,7 +21,7 @@ struct Timestretcher {
   void setSampleRate(float sampleRate);
   void setOutputBuffer(float* output, size_t outputCapacity);
   void setPlaybackSpeed(float playbackSpeed);
-  void setPitchCorrection(float amount);
+  void setPitchCorrectionEnabled(bool enabled);
   void pushInput(float inputSample);
 
   // Call once per audio sample. Rendering occurs when enough input has
@@ -47,7 +47,7 @@ private:
   size_t outputCapacity = 0;
   size_t renderedOutputSampleCount = 0;
   float playbackSpeed = 1.f;
-  float pitchCorrection = 1.f;
+  bool pitchCorrectionEnabled = true;
   bool acceptingInput = false;
 
   float sampleRate = 48000.f;

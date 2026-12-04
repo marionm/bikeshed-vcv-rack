@@ -41,8 +41,7 @@ struct Breakpoint : Module {
     MIX_PARAM,
     SPEED_PARAM,
     SPEED_CV_PARAM,
-    PITCH_CORRECTION_PARAM,
-    FEEDBACK_PARAM,
+    FEEDBACK_PARAM = 6, // Slot 5 held the former Pitch Correction knob.
     FEEDBACK_CV_PARAM,
     NUM_PARAMS
   };
@@ -92,7 +91,6 @@ struct Breakpoint : Module {
     std::string speedCvLabel = "Playback speed CV";
     configInput(SPEED_CV_INPUT, speedCvLabel);
     configParam(SPEED_CV_PARAM, -1.f, 1.f, 0.f, speedCvLabel);
-    configParam(PITCH_CORRECTION_PARAM, 0.f, 1.f, 1.f, "Pitch correction", "%", 0.f, 100.f);
     configParam(FEEDBACK_PARAM, 0.f, 1.f, 0.f, "Feedback", "%", 0.f, 100.f);
     configInput(FEEDBACK_CV_INPUT, "Feedback CV");
     configParam(FEEDBACK_CV_PARAM, -1.f, 1.f, 0.f, "Feedback CV attenuverter", "%", 0.f, 100.f);
@@ -112,7 +110,7 @@ struct Breakpoint : Module {
       startRendering(useVarispeed ? requestedSpeed : getRequestedPlaybackSpeed());
     }
     if (isRendering) {
-      timestretcher.setPitchCorrection(params[PITCH_CORRECTION_PARAM].getValue());
+      timestretcher.setPitchCorrectionEnabled(getPitchCorrectionEnabled());
       float feedback = getFeedbackGain() *
         clamp(lastWetVoltage, -feedbackVoltageLimit, feedbackVoltageLimit);
       timestretcher.pushInput(audioIn + feedback);
@@ -185,6 +183,7 @@ struct Breakpoint : Module {
   void onReset(const ResetEvent& e) override {
     Module::onReset(e);
     setVarispeedEnabled(false);
+    setPitchCorrectionEnabled(true);
   }
 
   bool getVarispeedEnabled() const {
@@ -195,14 +194,24 @@ struct Breakpoint : Module {
     varispeedEnabled.store(enabled, std::memory_order_relaxed);
   }
 
+  bool getPitchCorrectionEnabled() const {
+    return pitchCorrectionEnabled.load(std::memory_order_relaxed);
+  }
+
+  void setPitchCorrectionEnabled(bool enabled) {
+    pitchCorrectionEnabled.store(enabled, std::memory_order_relaxed);
+  }
+
   json_t* dataToJson() override {
     json_t* root = json_object();
     json_object_set_new(root, "varispeedEnabled", json_boolean(getVarispeedEnabled()));
+    json_object_set_new(root, "pitchCorrectionEnabled", json_boolean(getPitchCorrectionEnabled()));
     return root;
   }
 
   void dataFromJson(json_t* root) override {
     setVarispeedEnabled(json_is_true(json_object_get(root, "varispeedEnabled")));
+    setPitchCorrectionEnabled(!json_is_false(json_object_get(root, "pitchCorrectionEnabled")));
   }
 
   float getFeedbackGain() {
@@ -358,6 +367,7 @@ struct Breakpoint : Module {
   static constexpr float dryFadeTime = 0.005f;
   breakpoint::BufferPair<bufferSize> bufferPair;
   std::atomic<bool> varispeedEnabled{false};
+  std::atomic<bool> pitchCorrectionEnabled{true};
   bool isRendering = false;
   bool fadeInPlayback = true;
   bool fadeInOutgoing = true;
@@ -398,7 +408,6 @@ struct BreakpointWidget : app::ModuleWidget {
     y = 94.5;
     d = 11;
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::SPEED_CV_PARAM));
-    addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::PITCH_CORRECTION_PARAM));
     addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::FEEDBACK_PARAM));
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::FEEDBACK_CV_PARAM));
 
@@ -428,6 +437,9 @@ struct BreakpointWidget : app::ModuleWidget {
     if (!breakpoint) {
       return;
     }
+    menu->addChild(createBoolMenuItem("Pitch correction", "",
+      [breakpoint]() { return breakpoint->getPitchCorrectionEnabled(); },
+      [breakpoint](bool enabled) { breakpoint->setPitchCorrectionEnabled(enabled); }));
     menu->addChild(createBoolMenuItem("Realtime varispeed", "",
       [breakpoint]() { return breakpoint->getVarispeedEnabled(); },
       [breakpoint](bool enabled) { breakpoint->setVarispeedEnabled(enabled); }));

@@ -4,9 +4,9 @@ Breakpoint captures mono audio continuously through one `Timestretcher` and writ
 
 ## Pitch correction
 
-Pitch Correction defaults to 100%, which preserves the input pitch during stretching. At 0%, a 2× render rises an octave and a ½× render drops an octave, like changing the speed of a tape. At 50%, the shift is half as many semitones. Reverse uses the same pitch change as forward at the same speed magnitude.
+Pitch Correction is a context-menu toggle. It defaults to on, is saved per module in the patch, and turns back on when the module is initialized. With correction on, stretching preserves the input pitch. With it off, a 2× render rises an octave and a ½× render drops an octave. Reverse uses the same pitch change as forward at the same speed magnitude.
 
-Turning the knob affects newly rendered audio during the current capture. Samples already rendered retain their pitch, so the effect is heard as playback reaches the affected audio. Realtime varispeed can introduce additional pitch changes by changing the read rate during playback.
+Toggling correction affects newly rendered audio during the current capture. Samples already rendered retain their pitch, so the effect is heard as playback reaches the affected audio. Realtime varispeed can introduce additional pitch changes by changing the read rate during playback.
 
 ## Playback handoff
 

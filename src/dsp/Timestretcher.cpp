@@ -40,16 +40,15 @@ void Timestretcher::setPlaybackSpeed(float playbackSpeed) {
   updateTransposeFactor();
 }
 
-void Timestretcher::setPitchCorrection(float amount) {
-  if (amount != pitchCorrection) {
-    pitchCorrection = amount;
+void Timestretcher::setPitchCorrectionEnabled(bool enabled) {
+  if (enabled != pitchCorrectionEnabled) {
+    pitchCorrectionEnabled = enabled;
     updateTransposeFactor();
   }
 }
 
 void Timestretcher::updateTransposeFactor() {
-  // Scale the natural pitch shift in semitones, which are logarithmic in speed.
-  stretch.setTransposeFactor(std::pow(playbackSpeed, 1.f - pitchCorrection));
+  stretch.setTransposeFactor(pitchCorrectionEnabled ? 1.f : playbackSpeed);
 }
 
 void Timestretcher::pushInput(float inputSample) {
