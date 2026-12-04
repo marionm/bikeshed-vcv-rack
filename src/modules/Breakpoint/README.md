@@ -29,3 +29,9 @@ Breakpoint does no oversampling. At ½×, a second of input produces roughly two
 Connecting or disconnecting the audio input applies 5 ms of smoothing before capture, so the cable transition is smoothed in the recorded chunk as well as the dry path. With Mask enabled, dry gain ramps over 5 ms as wet playback becomes active or idle. The Mix knob blends that dry signal with the wet signal. Wet has a separate output.
 
 Rack bypass routes Audio directly to Mix and silences Wet. Capture and playback pause while bypassed.
+
+## Feedback
+
+Feedback returns the previous sample from the Wet output to capture, where it mixes with the incoming audio and goes through stretching again. At 0% (the default), there is one wet pass. At 50%, the loop gain halves the level on each pass. At 100%, the return has unity gain up to ±10 V. The Mix knob and dry mask have no effect on the return.
+
+Feedback CV adds to the Feedback knob every sample, with the result clamped to 0–100%. At full clockwise on the CV attenuverter, +10 V adds 100 percentage points. Full counterclockwise inverts the CV, and noon disables modulation.

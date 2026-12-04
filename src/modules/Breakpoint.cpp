@@ -42,6 +42,8 @@ struct Breakpoint : Module {
     SPEED_PARAM,
     SPEED_CV_PARAM,
     PITCH_CORRECTION_PARAM,
+    FEEDBACK_PARAM,
+    FEEDBACK_CV_PARAM,
     NUM_PARAMS
   };
 
@@ -51,6 +53,7 @@ struct Breakpoint : Module {
     SYNC_INPUT,
     RESET_INPUT,
     SPEED_CV_INPUT,
+    FEEDBACK_CV_INPUT,
     NUM_INPUTS
   };
 
@@ -90,6 +93,9 @@ struct Breakpoint : Module {
     configInput(SPEED_CV_INPUT, speedCvLabel);
     configParam(SPEED_CV_PARAM, -1.f, 1.f, 0.f, speedCvLabel);
     configParam(PITCH_CORRECTION_PARAM, 0.f, 1.f, 1.f, "Pitch correction", "%", 0.f, 100.f);
+    configParam(FEEDBACK_PARAM, 0.f, 1.f, 0.f, "Feedback", "%", 0.f, 100.f);
+    configInput(FEEDBACK_CV_INPUT, "Feedback CV");
+    configParam(FEEDBACK_CV_PARAM, -1.f, 1.f, 0.f, "Feedback CV attenuverter", "%", 0.f, 100.f);
 
     configButton(MASK_PARAM, "Mask dry output");
   }
@@ -107,7 +113,9 @@ struct Breakpoint : Module {
     }
     if (isRendering) {
       timestretcher.setPitchCorrection(params[PITCH_CORRECTION_PARAM].getValue());
-      timestretcher.pushInput(audioIn);
+      float feedback = getFeedbackGain() *
+        clamp(lastWetVoltage, -feedbackVoltageLimit, feedbackVoltageLimit);
+      timestretcher.pushInput(audioIn + feedback);
       // The fade can own the next render buffer for at most one input block.
       if (!bufferPair.isRenderBufferFading()) {
         timestretcher.render();
@@ -195,6 +203,12 @@ struct Breakpoint : Module {
 
   void dataFromJson(json_t* root) override {
     setVarispeedEnabled(json_is_true(json_object_get(root, "varispeedEnabled")));
+  }
+
+  float getFeedbackGain() {
+    float feedbackCv = inputs[FEEDBACK_CV_INPUT].getVoltage() / 10.f;
+    return clamp(params[FEEDBACK_PARAM].getValue() + feedbackCv * params[FEEDBACK_CV_PARAM].getValue(),
+      0.f, 1.f);
   }
 
   float getRequestedPlaybackSpeed() {
@@ -337,6 +351,7 @@ struct Breakpoint : Module {
   // is reused from the beginning for the next capture.
   static constexpr int bufferSize = 1 << 21;
   static constexpr int transitionSamples = Timestretcher::maxInputSamplesPerRender;
+  static constexpr float feedbackVoltageLimit = 10.f;
   static constexpr int wetReleaseSampleCount = 256;
   static constexpr float edgeFadeTime = 0.010f;
   static constexpr float inputFadeTime = 0.005f;
@@ -384,6 +399,8 @@ struct BreakpointWidget : app::ModuleWidget {
     d = 11;
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::SPEED_CV_PARAM));
     addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::PITCH_CORRECTION_PARAM));
+    addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::FEEDBACK_PARAM));
+    addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::FEEDBACK_CV_PARAM));
 
     x = 111.74;
     addChild(createLightCentered<MediumLight<GreenLight>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::TRIGGER_DEBUG_LIGHT));
@@ -398,6 +415,7 @@ struct BreakpointWidget : app::ModuleWidget {
     addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SYNC_INPUT));
     addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::RESET_INPUT));
     addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 4, y)), module, Breakpoint::SPEED_CV_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 5, y)), module, Breakpoint::FEEDBACK_CV_INPUT));
 
     x = 111.74;
     addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::MIX_OUTPUT));
