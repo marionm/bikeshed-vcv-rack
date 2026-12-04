@@ -6,6 +6,10 @@ namespace bikeshed {
 namespace breakpoint {
 
 struct TriggerTiming {
+  static unsigned getClockDelayPulseCount(float delay) {
+    return delay < 1.f ? 1u : static_cast<unsigned>(delay);
+  }
+
   bool process(float clockVoltage, bool clockConnected, float syncVoltage,
     float resetVoltage, float delay, float sampleTime) {
     bool sync = syncTrigger.process(syncVoltage);
@@ -15,7 +19,7 @@ struct TriggerTiming {
       timer.reset();
     }
 
-    clockDivider.setDivision(delay);
+    clockDivider.setDivision(getClockDelayPulseCount(delay));
     bool clockElapsed = clockTrigger.process(clockVoltage) && clockDivider.process();
     bool timeElapsed = timer.process(sampleTime) >= delay;
     bool trigger = reset || (clockConnected ? clockElapsed : timeElapsed);

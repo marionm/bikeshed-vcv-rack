@@ -19,16 +19,20 @@ float getSpeedFromDial(float position) {
   return position < 0.f ? -magnitude : magnitude;
 }
 
+float getDialPositionFromSpeed(float speed) {
+  float magnitude = clamp(std::abs(speed), 0.125f, 8.f);
+  float position = (std::log2(magnitude) + 3.f) / 6.f;
+  // Keep -1/8x on the reverse side of noon.
+  return speed < 0.f ? -std::max(position, 1e-7f) : position;
+}
+
 struct PlaybackSpeedQuantity : ParamQuantity {
   float getDisplayValue() override {
     return getSpeedFromDial(getValue());
   }
 
   void setDisplayValue(float speed) override {
-    float magnitude = clamp(std::abs(speed), 0.125f, 8.f);
-    float position = (std::log2(magnitude) + 3.f) / 6.f;
-    // Keep typed -1/8x on the reverse side of noon.
-    setValue(speed < 0.f ? -std::max(position, 1e-7f) : position);
+    setImmediateValue(getDialPositionFromSpeed(speed));
   }
 };
 
@@ -71,6 +75,32 @@ struct Breakpoint : Module {
     NUM_LIGHTS
   };
 
+  struct DelayQuantity : ParamQuantity {
+    bool isClockConnected() const {
+      return module && module->inputs[CLOCK_INPUT].isConnected();
+    }
+
+    float getMinValue() override {
+      return isClockConnected() ? 1.f : ParamQuantity::getMinValue();
+    }
+
+    float getDisplayValue() override {
+      float delay = getValue();
+      return isClockConnected() ? breakpoint::TriggerTiming::getClockDelayPulseCount(delay) : delay;
+    }
+
+    void setDisplayValue(float delay) override {
+      setImmediateValue(isClockConnected() ? std::round(delay) : delay);
+    }
+
+    std::string getUnit() override {
+      if (!isClockConnected()) {
+        return ParamQuantity::getUnit();
+      }
+      return getDisplayValue() == 1.f ? " pulse" : " pulses";
+    }
+  };
+
   Breakpoint() {
     config(NUM_PARAMS, NUM_INPUTS, NUM_OUTPUTS, NUM_LIGHTS);
 
@@ -83,17 +113,15 @@ struct Breakpoint : Module {
     configOutput(WET_OUTPUT, "Wet");
     configBypass(AUDIO_INPUT, MIX_OUTPUT);
 
-    // TODO: Snapping, tooltip units, depending on clock input connectedness
-    configParam(DELAY_PARAM, 0.f, 8.f, 1.f, "Delay");
-    configParam(MIX_PARAM, 0.f, 1.f, .5f, "Mix");
+    configParam<DelayQuantity>(DELAY_PARAM, 0.f, 8.f, 1.f, "Delay", " s");
+    configParam(MIX_PARAM, 0.f, 1.f, .5f, "Mix", "%", 0.f, 100.f);
     configParam<PlaybackSpeedQuantity>(SPEED_PARAM, -1.f, 1.f, 2.f / 3.f, "Playback speed", "x");
 
-    std::string speedCvLabel = "Playback speed CV";
-    configInput(SPEED_CV_INPUT, speedCvLabel);
-    configParam(SPEED_CV_PARAM, -1.f, 1.f, 0.f, speedCvLabel);
+    configInput(SPEED_CV_INPUT, "Playback speed CV");
+    configParam(SPEED_CV_PARAM, -1.f, 1.f, 0.f, "Playback speed CV", "%", 0.f, 100.f);
     configParam(FEEDBACK_PARAM, 0.f, 1.f, 0.f, "Feedback", "%", 0.f, 100.f);
     configInput(FEEDBACK_CV_INPUT, "Feedback CV");
-    configParam(FEEDBACK_CV_PARAM, -1.f, 1.f, 0.f, "Feedback CV attenuverter", "%", 0.f, 100.f);
+    configParam(FEEDBACK_CV_PARAM, -1.f, 1.f, 0.f, "Feedback CV", "%", 0.f, 100.f);
 
     configButton(MASK_PARAM, "Mask dry output");
   }
@@ -391,6 +419,17 @@ struct Breakpoint : Module {
   breakpoint::TriggerTiming triggerTiming;
 };
 
+struct BreakpointDelayKnob : MediumKnob<false, true> {
+  void step() override {
+    auto* quantity = static_cast<Breakpoint::DelayQuantity*>(getParamQuantity());
+    if (quantity) {
+      quantity->snapEnabled = quantity->isClockConnected();
+      quantity->smoothEnabled = smooth && !quantity->snapEnabled;
+    }
+    MediumKnob::step();
+  }
+};
+
 struct BreakpointWidget : app::ModuleWidget {
   BreakpointWidget(Module* module) {
     setModule(module);
@@ -399,9 +438,12 @@ struct BreakpointWidget : app::ModuleWidget {
     float x = 62.74;
     float y = 82;
     float d = 16;
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::DELAY_PARAM));
+    addParam(createParamCentered<BreakpointDelayKnob>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::DELAY_PARAM));
     addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::MIX_PARAM));
-    addParam(createParamCentered<MediumKnob<true, false>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_PARAM));
+    auto* speedKnob = createParamCentered<MediumKnob<false, false>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_PARAM);
+    speedKnob->addPip(rescale(getDialPositionFromSpeed(-1.f), -1.f, 1.f, 0.f, 1.f));
+    speedKnob->addPip(rescale(getDialPositionFromSpeed(1.f), -1.f, 1.f, 0.f, 1.f));
+    addParam(speedKnob);
     addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));
 
     x = 67.74;

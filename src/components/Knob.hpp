@@ -6,6 +6,7 @@
 #include <nanovg.h>
 
 #include <string>
+#include <vector>
 #include <math.h>
 
 namespace bikeshed {
@@ -19,10 +20,14 @@ namespace {
   //       Overriding FramebufferWidget::draw overrides the caching it does internally
   struct KnobArc : rack::FramebufferWidget {
     KnobArc(float r, bool centerPip, bool minPip)
-      : r(r),
-        centerPip(centerPip),
-        minPip(minPip)
-    {}
+      : r(r) {
+      if (centerPip) {
+        pipPositions.push_back(.5f);
+      }
+      if (minPip) {
+        pipPositions.push_back(0.f);
+      }
+    }
 
     void draw(const DrawArgs& args) override {
       float minAngle = MIN_ANGLE - M_PI / 2.f;
@@ -36,37 +41,13 @@ namespace {
       nvgLineCap(args.vg, NVG_ROUND);
       nvgStroke(args.vg);
 
-      if (centerPip) {
-        // Line pip
-        // nvgBeginPath(args.vg);
-        // nvgMoveTo(args.vg, mm2px(r), mm2px(r));
-        // nvgLineTo(args.vg, mm2px(r), -mm2px(ARC_GAP));
-        // nvgStroke(args.vg);
-
-        // Dot pip
-        nvgBeginPath(args.vg);
-        nvgCircle(args.vg, mm2px(r), -mm2px(ARC_GAP), mm2px(ARC_GAP / 2.f));
-        nvgFillColor(args.vg, white);
-        nvgFill(args.vg);
-      }
-
-      if (minPip) {
-        // Line pip
-        // nvgBeginPath(args.vg);
-        // nvgMoveTo(args.vg, mm2px(r), mm2px(r));
-        // nvgLineTo(
-        //   args.vg,
-        //   mm2px(r + (r + ARC_GAP) * std::cos(minAngle)),
-        //   mm2px(r + (r + ARC_GAP) * std::sin(minAngle))
-        // );
-        // nvgStroke(args.vg);
-
-        // Dot pip
+      for (float position : pipPositions) {
+        float angle = crossfade(minAngle, maxAngle, position);
         nvgBeginPath(args.vg);
         nvgCircle(
           args.vg,
-          mm2px(r + (r + ARC_GAP) * std::cos(minAngle)),
-          mm2px(r + (r + ARC_GAP) * std::sin(minAngle)),
+          mm2px(r + (r + ARC_GAP) * std::cos(angle)),
+          mm2px(r + (r + ARC_GAP) * std::sin(angle)),
           mm2px(ARC_GAP / 2.f)
         );
         nvgFillColor(args.vg, white);
@@ -75,8 +56,7 @@ namespace {
     }
 
     float r;
-    bool centerPip = false;
-    bool minPip = false;
+    std::vector<float> pipPositions;
   };
 
   struct Knob : rack::app::SvgKnob {
@@ -90,10 +70,17 @@ namespace {
       setSvg(rack::Svg::load(rack::asset::plugin(pluginInstance, fgPath)));
       bg->setSvg(rack::Svg::load(rack::asset::plugin(pluginInstance, bgPath)));
 
-      addChildBottom(new KnobArc(r, centerPip, minPip));
+      arc = new KnobArc(r, centerPip, minPip);
+      addChildBottom(arc);
+    }
+
+    // Positions run from 0 at the counterclockwise end to 1 at the clockwise end.
+    void addPip(float position) {
+      arc->pipPositions.push_back(position);
     }
 
     rack::widget::SvgWidget* bg;
+    KnobArc* arc;
   };
 }
 
