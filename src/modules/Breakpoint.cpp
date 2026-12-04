@@ -5,6 +5,7 @@
 #include "modules/Breakpoint/TriggerTiming.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <math.hpp>
 
@@ -75,8 +76,11 @@ struct Breakpoint : Module {
     lights[MASK_LIGHT].setBrightness(masked ? 1.f : 0.f);
 
     float audioIn = readAudioInput(args.sampleTime);
+    bool useVarispeed = getVarispeedEnabled();
+    float requestedSpeed = useVarispeed ? getRequestedPlaybackSpeed() : 1.f;
+    bufferPair.setVarispeed(useVarispeed, requestedSpeed);
     if (!isRendering) {
-      startRendering(getLatchedPlaybackSpeed());
+      startRendering(useVarispeed ? requestedSpeed : getRequestedPlaybackSpeed());
     }
     if (isRendering) {
       timestretcher.pushInput(audioIn);
@@ -95,7 +99,7 @@ struct Breakpoint : Module {
     lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
     if (trigger) {
       if (isRendering && !bufferPair.isOutputSwitchPending()) {
-        startPlayback(getLatchedPlaybackSpeed());
+        startPlayback(useVarispeed ? requestedSpeed : getRequestedPlaybackSpeed());
       }
     }
 
@@ -143,7 +147,30 @@ struct Breakpoint : Module {
     return voltage;
   }
 
-  float getLatchedPlaybackSpeed() {
+  void onReset(const ResetEvent& e) override {
+    Module::onReset(e);
+    setVarispeedEnabled(false);
+  }
+
+  bool getVarispeedEnabled() const {
+    return varispeedEnabled.load(std::memory_order_relaxed);
+  }
+
+  void setVarispeedEnabled(bool enabled) {
+    varispeedEnabled.store(enabled, std::memory_order_relaxed);
+  }
+
+  json_t* dataToJson() override {
+    json_t* root = json_object();
+    json_object_set_new(root, "varispeedEnabled", json_boolean(getVarispeedEnabled()));
+    return root;
+  }
+
+  void dataFromJson(json_t* root) override {
+    setVarispeedEnabled(json_is_true(json_object_get(root, "varispeedEnabled")));
+  }
+
+  float getRequestedPlaybackSpeed() {
     float speedCv = inputs[SPEED_CV_INPUT].getVoltage() * params[SPEED_CV_PARAM].getValue();
     return clamp(params[SPEED_PARAM].getValue() + speedCv, 0.125f, 16.f);
   }
@@ -218,11 +245,11 @@ struct Breakpoint : Module {
   }
 
   float readWet(float sampleTime) {
-    size_t playbackSampleIndex = bufferPair.getPlaybackSampleIndex();
+    double playbackSamplePosition = bufferPair.getPlaybackSamplePosition();
     size_t renderedSampleCount = timestretcher.getRenderedSampleCount();
     size_t availablePlaybackSampleCount = bufferPair.getAvailablePlaybackSampleCount(
       renderedSampleCount);
-    bool hasPlaybackSample = playbackSampleIndex < availablePlaybackSampleCount;
+    bool hasPlaybackSample = playbackSamplePosition < availablePlaybackSampleCount;
     bool hasWetAudio = bufferPair.isWetActive(renderedSampleCount);
     if (!hasWetAudio && hadWetAudio) {
       startWetRelease();
@@ -238,7 +265,8 @@ struct Breakpoint : Module {
     // expected to reach the next trigger so a contiguous join stays seamless.
     float targetEndGain = 1.f;
     if (hasPlaybackSample && !bufferPair.isPlaybackStillRendering()) {
-      double remainingSamples = availablePlaybackSampleCount - playbackSampleIndex;
+      double remainingSamples = (availablePlaybackSampleCount - playbackSamplePosition) /
+        bufferPair.getPlaybackReadStep();
       if (samplesSincePlaybackStart + remainingSamples + edgeFadeSamples < previousTriggerInterval) {
         targetEndGain = getEdgeGain(std::max(0.0, remainingSamples - 1.0), edgeFadeSamples);
       }
@@ -280,6 +308,7 @@ struct Breakpoint : Module {
   static constexpr float inputFadeTime = 0.005f;
   static constexpr float dryFadeTime = 0.005f;
   breakpoint::BufferPair<bufferSize> bufferPair;
+  std::atomic<bool> varispeedEnabled{false};
   bool isRendering = false;
   bool fadeInPlayback = true;
   bool fadeInOutgoing = true;
@@ -339,6 +368,16 @@ struct BreakpointWidget : app::ModuleWidget {
     addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::MIX_OUTPUT));
     addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::WET_OUTPUT));
 
+  }
+  void appendContextMenu(ui::Menu* menu) override {
+    ModuleWidget::appendContextMenu(menu);
+    auto* breakpoint = getModule<Breakpoint>();
+    if (!breakpoint) {
+      return;
+    }
+    menu->addChild(createBoolMenuItem("Realtime varispeed", "",
+      [breakpoint]() { return breakpoint->getVarispeedEnabled(); },
+      [breakpoint](bool enabled) { breakpoint->setVarispeedEnabled(enabled); }));
   }
 };
 

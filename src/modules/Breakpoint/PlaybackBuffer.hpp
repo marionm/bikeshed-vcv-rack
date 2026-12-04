@@ -39,8 +39,14 @@ struct PlaybackBuffer {
     renderedSampleCount = 0;
   }
 
-  float getSample(size_t sampleIndex) const {
-    return samples[sampleIndex];
+  float readSample(double samplePosition, size_t availableSampleCount) const {
+    size_t sampleIndex = static_cast<size_t>(samplePosition);
+    float sample = samples[sampleIndex];
+    if (samplePosition == sampleIndex || sampleIndex + 1 >= availableSampleCount) {
+      return sample;
+    }
+    return sample + (samples[sampleIndex + 1] - sample) *
+      static_cast<float>(samplePosition - sampleIndex);
   }
 
 private:

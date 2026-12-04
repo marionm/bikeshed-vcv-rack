@@ -3,6 +3,7 @@
 #include "PlaybackBuffer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 namespace bikeshed {
@@ -18,8 +19,19 @@ struct BufferPair {
     return buffers[renderBufferIndex];
   }
 
-  size_t getPlaybackSampleIndex() const {
-    return playbackSampleIndex;
+  void setVarispeed(bool enabled, float requestedSpeed) {
+    varispeedEnabled = enabled;
+    if (enabled) {
+      requestedPlaybackSpeed = requestedSpeed;
+    }
+  }
+
+  double getPlaybackSamplePosition() const {
+    return playbackSamplePosition;
+  }
+
+  double getPlaybackReadStep() const {
+    return playbackBufferIndex >= 0 ? getReadStep(playbackBufferIndex) : 1.0;
   }
 
   size_t getAvailablePlaybackSampleCount(size_t activeRenderSampleCount) const {
@@ -46,7 +58,7 @@ struct BufferPair {
   }
 
   bool isWetActive(size_t activeRenderSampleCount) const {
-    return (playbackBufferIndex >= 0 && playbackSampleIndex <
+    return (playbackBufferIndex >= 0 && playbackSamplePosition <
       getAvailableSampleCount(playbackBufferIndex, activeRenderSampleCount)) ||
       transitionRemainingSampleCount > 0;
   }
@@ -64,21 +76,23 @@ struct BufferPair {
   bool startPlayback(size_t transitionSampleLimit, size_t inputLatencySampleCount,
     bool playedLastSample) {
     const bool continuesPlayback = renderFollowsPlayback && playedLastSample &&
-      playbackSampleIndex == buffers[playbackBufferIndex].getRenderedSampleCount() &&
+      playbackSamplePosition == buffers[playbackBufferIndex].getRenderedSampleCount() &&
       buffers[playbackBufferIndex].getRenderedPlaybackSpeed() ==
         getRenderBuffer().getRenderedPlaybackSpeed();
     fadeBufferIndex = playbackBufferIndex;
-    fadeSampleIndex = playbackSampleIndex;
+    fadeSamplePosition = playbackSamplePosition;
+    size_t availableFadeSampleCount = getAvailableFadeSampleCount();
     transitionSampleCount = fadeBufferIndex >= 0 &&
-      fadeSampleIndex < buffers[fadeBufferIndex].getRenderedSampleCount()
-      ? std::min(transitionSampleLimit,
-        getAvailableFadeSampleCount() - fadeSampleIndex)
+      fadeSamplePosition < availableFadeSampleCount
+      ? std::min(transitionSampleLimit, static_cast<size_t>(
+        std::ceil((availableFadeSampleCount - fadeSamplePosition) / getReadStep(fadeBufferIndex))))
       : 0;
     if (transitionSampleCount == 1) {
       transitionSampleCount = 0;
     }
     playbackBufferIndex = renderBufferIndex;
-    playbackSampleIndex = 0;
+    playbackSamplePosition = 0;
+    lastFadeSample = 0.f;
     transitionRemainingSampleCount = transitionSampleCount;
     pendingRenderBufferIndex = 1 - renderBufferIndex;
     inputSamplesUntilOutputSwitch = inputLatencySampleCount;
@@ -104,17 +118,22 @@ struct BufferPair {
 
   float readPlaybackSample(size_t activeRenderSampleCount) {
     size_t availableSampleCount = getAvailablePlaybackSampleCount(activeRenderSampleCount);
-    if (playbackSampleIndex >= availableSampleCount) {
+    if (playbackSamplePosition >= availableSampleCount) {
       return 0.f;
     }
-    return buffers[playbackBufferIndex].getSample(playbackSampleIndex++);
+    float sample = buffers[playbackBufferIndex].readSample(playbackSamplePosition, availableSampleCount);
+    playbackSamplePosition += getPlaybackReadStep();
+    return sample;
   }
 
   float readFadeSample() {
-    if (fadeSampleIndex >= getAvailableFadeSampleCount()) {
-      return 0.f;
+    size_t availableSampleCount = getAvailableFadeSampleCount();
+    // Keep fading the last value if varispeed uses up the tail early.
+    if (fadeSamplePosition < availableSampleCount) {
+      lastFadeSample = buffers[fadeBufferIndex].readSample(fadeSamplePosition, availableSampleCount);
+      fadeSamplePosition += getReadStep(fadeBufferIndex);
     }
-    return buffers[fadeBufferIndex].getSample(fadeSampleIndex++);
+    return lastFadeSample;
   }
 
   void advanceTransition() {
@@ -123,12 +142,21 @@ struct BufferPair {
     }
     if (--transitionRemainingSampleCount == 0) {
       fadeBufferIndex = -1;
-      fadeSampleIndex = 0;
+      fadeSamplePosition = 0;
       transitionSampleCount = 0;
     }
   }
 
 private:
+  double getReadStep(int bufferIndex) const {
+    if (!varispeedEnabled) {
+      return 1.0;
+    }
+    // Compensate for the speed that Signalsmith already rendered.
+    return static_cast<double>(requestedPlaybackSpeed) /
+      buffers[bufferIndex].getRenderedPlaybackSpeed();
+  }
+
   size_t getAvailableSampleCount(int bufferIndex, size_t activeRenderSampleCount) const {
     if (bufferIndex < 0) {
       return 0;
@@ -144,8 +172,11 @@ private:
   int playbackBufferIndex = -1;
   int fadeBufferIndex = -1;
   int pendingRenderBufferIndex = -1;
-  size_t playbackSampleIndex = 0;
-  size_t fadeSampleIndex = 0;
+  double playbackSamplePosition = 0;
+  double fadeSamplePosition = 0;
+  float lastFadeSample = 0.f;
+  bool varispeedEnabled = false;
+  float requestedPlaybackSpeed = 1.f;
   size_t transitionSampleCount = 0;
   size_t transitionRemainingSampleCount = 0;
   size_t inputSamplesUntilOutputSwitch = 0;
