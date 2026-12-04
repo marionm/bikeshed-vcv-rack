@@ -78,6 +78,7 @@ struct Breakpoint : Module {
 
     configOutput(MIX_OUTPUT, "Mix");
     configOutput(WET_OUTPUT, "Wet");
+    configBypass(AUDIO_INPUT, MIX_OUTPUT);
 
     // TODO: Snapping, tooltip units, depending on clock input connectedness
     configParam(DELAY_PARAM, 0.f, 8.f, 1.f, "Delay");

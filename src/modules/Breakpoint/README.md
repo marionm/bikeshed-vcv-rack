@@ -21,3 +21,5 @@ Breakpoint does no oversampling. At ½×, a second of input produces roughly two
 ## Input and dry fades
 
 Connecting or disconnecting the audio input applies 5 ms of smoothing before capture, so the cable transition is smoothed in the recorded chunk as well as the dry path. With Mask enabled, dry gain ramps over 5 ms as wet playback becomes active or idle. The Mix knob blends that dry signal with the wet signal. Wet has a separate output.
+
+Rack bypass routes Audio directly to Mix and silences Wet. Capture and playback pause while bypassed.
