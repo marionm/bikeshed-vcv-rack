@@ -12,6 +12,28 @@
 using namespace bikeshed;
 using namespace rack;
 
+namespace {
+
+float getSpeedFromDial(float position) {
+  float magnitude = std::exp2(6.f * std::abs(position) - 3.f);
+  return position < 0.f ? -magnitude : magnitude;
+}
+
+struct PlaybackSpeedQuantity : ParamQuantity {
+  float getDisplayValue() override {
+    return getSpeedFromDial(getValue());
+  }
+
+  void setDisplayValue(float speed) override {
+    float magnitude = clamp(std::abs(speed), 0.125f, 8.f);
+    float position = (std::log2(magnitude) + 3.f) / 6.f;
+    // Keep typed -1/8x on the reverse side of noon.
+    setValue(speed < 0.f ? -std::max(position, 1e-7f) : position);
+  }
+};
+
+} // namespace
+
 struct Breakpoint : Module {
   enum ParamId {
     DELAY_PARAM,
@@ -60,8 +82,7 @@ struct Breakpoint : Module {
     // TODO: Snapping, tooltip units, depending on clock input connectedness
     configParam(DELAY_PARAM, 0.f, 8.f, 1.f, "Delay");
     configParam(MIX_PARAM, 0.f, 1.f, .5f, "Mix");
-    // TODO: Snap to ints, and fractions? But still allow smooth? Possible?
-    configParam(SPEED_PARAM, 0.125f, 16.f, 2.f, "Playback speed");
+    configParam<PlaybackSpeedQuantity>(SPEED_PARAM, -1.f, 1.f, 2.f / 3.f, "Playback speed", "x");
 
     // TODO: More CV inputs - delay
     std::string speedCvLabel = "Playback speed CV";
@@ -84,7 +105,10 @@ struct Breakpoint : Module {
     }
     if (isRendering) {
       timestretcher.pushInput(audioIn);
-      timestretcher.render();
+      // The fade can own the next render buffer for at most one input block.
+      if (!bufferPair.isRenderBufferFading()) {
+        timestretcher.render();
+      }
       advanceOutputSwitch();
     }
 
@@ -171,15 +195,16 @@ struct Breakpoint : Module {
   }
 
   float getRequestedPlaybackSpeed() {
+    float dialSpeed = getSpeedFromDial(params[SPEED_PARAM].getValue());
     float speedCv = inputs[SPEED_CV_INPUT].getVoltage() * params[SPEED_CV_PARAM].getValue();
-    return clamp(params[SPEED_PARAM].getValue() + speedCv, 0.125f, 16.f);
+    return std::copysign(clamp(std::abs(dialSpeed) + speedCv, 0.125f, 8.f), dialSpeed);
   }
 
   void startRendering(float playbackSpeed) {
     breakpoint::PlaybackBuffer<bufferSize>& renderBuffer = bufferPair.getRenderBuffer();
     renderBuffer.clear();
     renderBuffer.setRenderedPlaybackSpeed(playbackSpeed);
-    timestretcher.setPlaybackSpeed(playbackSpeed);
+    timestretcher.setPlaybackSpeed(std::abs(playbackSpeed));
     timestretcher.setOutputBuffer(renderBuffer.getSamples(), renderBuffer.getCapacity());
     isRendering = true;
   }
@@ -194,8 +219,13 @@ struct Breakpoint : Module {
     fadeInOutgoing = fadeInPlayback;
     outgoingFadeAge = samplesSincePlaybackStart;
     outgoingEndGain = playbackEndGain;
+    // Reverse needs the newest sample first. End its capture at the trigger
+    // so the full buffer is available at the next trigger.
+    size_t outputSwitchDelay = nextPlaybackSpeed < 0.f
+      ? 0
+      : timestretcher.getInputLatencySampleCount();
     bool continuesPlayback = bufferPair.startPlayback(transitionSamples,
-      timestretcher.getInputLatencySampleCount(), playedLastSample);
+      outputSwitchDelay, playedLastSample, samplesSincePlaybackStart);
     fadeInPlayback = !continuesPlayback && bufferPair.getTransitionRemainingSampleCount() == 0;
     previousTriggerInterval = samplesSincePlaybackStart;
     samplesSincePlaybackStart = 0;
@@ -208,8 +238,8 @@ struct Breakpoint : Module {
     // pending window its output extends the old playback buffer; after the
     // switch it fills the new logical capture buffer.
     pendingRenderPlaybackSpeed = nextPlaybackSpeed;
-    timestretcher.setPlaybackSpeed(nextPlaybackSpeed);
-    if (timestretcher.getInputLatencySampleCount() == 0) {
+    timestretcher.setPlaybackSpeed(std::abs(nextPlaybackSpeed));
+    if (outputSwitchDelay == 0) {
       completeOutputSwitch();
     }
   }
@@ -249,7 +279,8 @@ struct Breakpoint : Module {
     size_t renderedSampleCount = timestretcher.getRenderedSampleCount();
     size_t availablePlaybackSampleCount = bufferPair.getAvailablePlaybackSampleCount(
       renderedSampleCount);
-    bool hasPlaybackSample = playbackSamplePosition < availablePlaybackSampleCount;
+    bool hasPlaybackSample = playbackSamplePosition >= 0.0 &&
+      playbackSamplePosition < availablePlaybackSampleCount;
     bool hasWetAudio = bufferPair.isWetActive(renderedSampleCount);
     if (!hasWetAudio && hadWetAudio) {
       startWetRelease();
@@ -265,8 +296,7 @@ struct Breakpoint : Module {
     // expected to reach the next trigger so a contiguous join stays seamless.
     float targetEndGain = 1.f;
     if (hasPlaybackSample && !bufferPair.isPlaybackStillRendering()) {
-      double remainingSamples = (availablePlaybackSampleCount - playbackSamplePosition) /
-        bufferPair.getPlaybackReadStep();
+      double remainingSamples = bufferPair.getRemainingPlaybackSampleCount(renderedSampleCount);
       if (samplesSincePlaybackStart + remainingSamples + edgeFadeSamples < previousTriggerInterval) {
         targetEndGain = getEdgeGain(std::max(0.0, remainingSamples - 1.0), edgeFadeSamples);
       }
@@ -281,6 +311,7 @@ struct Breakpoint : Module {
         : 1.f;
       float previous = bufferPair.readFadeSample() * previousGain * outgoingEndGain;
       float t = bufferPair.getTransitionProgress();
+      t = t * t * (3.f - 2.f * t);
       playback = std::cos(0.5f * M_PI * t) * previous + std::sin(0.5f * M_PI * t) * playback;
       bufferPair.advanceTransition();
     }
@@ -302,7 +333,7 @@ struct Breakpoint : Module {
   // reserve 16 MiB; the outgoing playback tail is faded inline while its slot
   // is reused from the beginning for the next capture.
   static constexpr int bufferSize = 1 << 21;
-  static constexpr int transitionSamples = 256;
+  static constexpr int transitionSamples = Timestretcher::maxInputSamplesPerRender;
   static constexpr int wetReleaseSampleCount = 256;
   static constexpr float edgeFadeTime = 0.010f;
   static constexpr float inputFadeTime = 0.005f;
@@ -342,7 +373,7 @@ struct BreakpointWidget : app::ModuleWidget {
     float d = 16;
     addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::DELAY_PARAM));
     addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::MIX_PARAM));
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_PARAM));
+    addParam(createParamCentered<MediumKnob<true, false>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_PARAM));
     addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));
 
     x = 67.74;
