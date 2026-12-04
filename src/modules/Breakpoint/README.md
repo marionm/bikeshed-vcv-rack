@@ -1,0 +1,23 @@
+# Breakpoint buffer handoffs and fades
+
+Breakpoint captures mono audio continuously through one `Timestretcher` and writes the stretched audio into two alternating fixed-size buffers. A trigger starts playback of the chunk that was being rendered. The other slot becomes the next render destination and can briefly still hold the outgoing playback tail.
+
+## Playback handoff
+
+[`BufferPair::startPlayback()`](BufferPair.hpp) saves the outgoing playback cursor and starts the incoming chunk. If audio remains at the outgoing cursor, [`Breakpoint::readWet()`](../Breakpoint.cpp) crossfades the two chunks with equal-power gains and a smoothstep curve for the fade progress. The overlap uses the available tail up to 256 Rack samples (about 5.3 ms at 48 kHz). A contiguous forward join at the same speed can continue at full gain.
+
+- **Fade-in.** An incoming chunk gets a 10 ms fade-in when there is no usable outgoing tail and playback cannot continue seamlessly.
+- **Fade-out.** The module uses the previous trigger interval to estimate when the next trigger will arrive. If a finished chunk is expected to run out with room for a fade before then, it ramps down over the final 10 ms of playback.
+- **Wet release.** When wet audio runs out abruptly, the module ramps the last wet voltage to zero over 256 samples. This fallback can also bridge a handoff with no usable outgoing tail.
+
+## Audio around the buffer boundary
+
+- **Reverse guard.** When two renders are contiguous, [`PlaybackBuffer`](PlaybackBuffer.hpp) saves up to 256 samples from the end of the previous render. During the outgoing reverse crossfade, the cursor can read those samples past the beginning of its chunk. The guard is used only for the fade.
+- **Forward render tail.** Playback starts on the trigger. When the next capture is forward, Breakpoint waits one stretcher input-latency interval before switching the write destination. During that interval, delayed render output extends the chunk that just started playing. When the next capture is reverse, the write destination switches on the trigger so that chunk has its starting end available at the following trigger.
+- **Input staging.** If the next write slot still holds an outgoing fade, new input queues in the stretcher's existing staging buffer. Regular rendering into the slot waits until the fade releases it.
+
+Breakpoint does no oversampling. At ½×, a second of input produces roughly two seconds of stretched audio at the Rack sample rate, within the fixed buffer capacity. With triggers one second apart, the unplayed part can supply the outgoing tail. There is no dedicated sub-1× overcapture past the trigger for crossfading. With realtime varispeed enabled, fractional playback positions use linear interpolation between stored samples.
+
+## Input and dry fades
+
+Connecting or disconnecting the audio input applies 5 ms of smoothing before capture, so the cable transition is smoothed in the recorded chunk as well as the dry path. With Mask enabled, dry gain ramps over 5 ms as wet playback becomes active or idle. The Mix knob blends that dry signal with the wet signal. Wet has a separate output.
