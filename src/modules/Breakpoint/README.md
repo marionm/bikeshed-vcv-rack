@@ -2,6 +2,12 @@
 
 Breakpoint captures mono audio continuously through one `Timestretcher` and writes the stretched audio into two alternating fixed-size buffers. A trigger starts playback of the chunk that was being rendered. The other slot becomes the next render destination and can briefly still hold the outgoing playback tail.
 
+## Pitch correction
+
+Pitch Correction defaults to 100%, which preserves the input pitch during stretching. At 0%, a 2× render rises an octave and a ½× render drops an octave, like changing the speed of a tape. At 50%, the shift is half as many semitones. Reverse uses the same pitch change as forward at the same speed magnitude.
+
+Turning the knob affects newly rendered audio during the current capture. Samples already rendered retain their pitch, so the effect is heard as playback reaches the affected audio. Realtime varispeed can introduce additional pitch changes by changing the read rate during playback.
+
 ## Playback handoff
 
 [`BufferPair::startPlayback()`](BufferPair.hpp) saves the outgoing playback cursor and starts the incoming chunk. If audio remains at the outgoing cursor, [`Breakpoint::readWet()`](../Breakpoint.cpp) crossfades the two chunks with equal-power gains and a smoothstep curve for the fade progress. The overlap uses the available tail up to 256 Rack samples (about 5.3 ms at 48 kHz). A contiguous forward join at the same speed can continue at full gain.

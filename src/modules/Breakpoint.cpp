@@ -41,6 +41,7 @@ struct Breakpoint : Module {
     MIX_PARAM,
     SPEED_PARAM,
     SPEED_CV_PARAM,
+    PITCH_CORRECTION_PARAM,
     NUM_PARAMS
   };
 
@@ -85,10 +86,10 @@ struct Breakpoint : Module {
     configParam(MIX_PARAM, 0.f, 1.f, .5f, "Mix");
     configParam<PlaybackSpeedQuantity>(SPEED_PARAM, -1.f, 1.f, 2.f / 3.f, "Playback speed", "x");
 
-    // TODO: More CV inputs - delay
     std::string speedCvLabel = "Playback speed CV";
     configInput(SPEED_CV_INPUT, speedCvLabel);
     configParam(SPEED_CV_PARAM, -1.f, 1.f, 0.f, speedCvLabel);
+    configParam(PITCH_CORRECTION_PARAM, 0.f, 1.f, 1.f, "Pitch correction", "%", 0.f, 100.f);
 
     configButton(MASK_PARAM, "Mask dry output");
   }
@@ -105,6 +106,7 @@ struct Breakpoint : Module {
       startRendering(useVarispeed ? requestedSpeed : getRequestedPlaybackSpeed());
     }
     if (isRendering) {
+      timestretcher.setPitchCorrection(params[PITCH_CORRECTION_PARAM].getValue());
       timestretcher.pushInput(audioIn);
       // The fade can own the next render buffer for at most one input block.
       if (!bufferPair.isRenderBufferFading()) {
@@ -381,6 +383,7 @@ struct BreakpointWidget : app::ModuleWidget {
     y = 94.5;
     d = 11;
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::SPEED_CV_PARAM));
+    addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::PITCH_CORRECTION_PARAM));
 
     x = 111.74;
     addChild(createLightCentered<MediumLight<GreenLight>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::TRIGGER_DEBUG_LIGHT));

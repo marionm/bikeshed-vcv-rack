@@ -17,7 +17,7 @@ Timestretcher::Timestretcher(float sampleRate)
 
 void Timestretcher::configure() {
   stretch.presetDefault(1, sampleRate);
-  stretch.setTransposeFactor(1.f);
+  updateTransposeFactor();
   stretch.reset();
 }
 
@@ -37,10 +37,19 @@ void Timestretcher::setOutputBuffer(float* output, size_t outputCapacity) {
 
 void Timestretcher::setPlaybackSpeed(float playbackSpeed) {
   this->playbackSpeed = std::max(playbackSpeed, 0.001f);
+  updateTransposeFactor();
 }
 
-void Timestretcher::setPitchCorrection(float pitchCorrection) {
-  stretch.setTransposeFactor(pitchCorrection);
+void Timestretcher::setPitchCorrection(float amount) {
+  if (amount != pitchCorrection) {
+    pitchCorrection = amount;
+    updateTransposeFactor();
+  }
+}
+
+void Timestretcher::updateTransposeFactor() {
+  // Scale the natural pitch shift in semitones, which are logarithmic in speed.
+  stretch.setTransposeFactor(std::pow(playbackSpeed, 1.f - pitchCorrection));
 }
 
 void Timestretcher::pushInput(float inputSample) {
