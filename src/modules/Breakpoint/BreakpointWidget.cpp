@@ -40,12 +40,12 @@ struct BreakpointWidget : app::ModuleWidget {
     speedKnob->addPip(rescale(getDialPositionFromSpeed(1.f), -1.f, 1.f, 0.f, 1.f));
     addParam(speedKnob);
     addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));
+    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 4, y)), module, Breakpoint::FEEDBACK_PARAM));
 
     x = 67.74;
     y = 94.5;
     d = 11;
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::SPEED_CV_PARAM));
-    addParam(createParamCentered<SmallKnob<false, true>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::FEEDBACK_PARAM));
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::FEEDBACK_CV_PARAM));
 
     x = 111.74;
