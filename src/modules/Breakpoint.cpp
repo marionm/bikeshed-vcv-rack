@@ -14,7 +14,6 @@ Breakpoint::Breakpoint() {
   configInput(AUDIO_INPUT, "Audio");
   configInput(CLOCK_INPUT, "Clock");
   configInput(SYNC_INPUT, "Sync");
-  configInput(RESET_INPUT, "Reset");
 
   configOutput(MIX_OUTPUT, "Mix");
   configOutput(WET_OUTPUT, "Wet");
@@ -62,11 +61,9 @@ void Breakpoint::process(const ProcessArgs& args) {
     inputs[CLOCK_INPUT].getVoltage(),
     clockConnected,
     inputs[SYNC_INPUT].getVoltage(),
-    inputs[RESET_INPUT].getVoltage(),
     delay,
     args.sampleTime
   );
-  lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
   if (trigger) {
     if (isRendering && !bufferPair.isOutputSwitchPending()) {
       startPlayback(useVarispeed ? requestedSpeed : getRequestedPlaybackSpeed());
@@ -81,9 +78,6 @@ void Breakpoint::process(const ProcessArgs& args) {
   float dryTarget = (wetActive && masked) ? 0.f : 1.f;
   float dryStep = args.sampleTime / dryFadeTime;
   dryGain += std::max(-dryStep, std::min(dryStep, dryTarget - dryGain));
-
-  lights[PLAYING_DEBUG_LIGHT].setSmoothBrightness(wetActive, args.sampleTime);
-  lights[STOPPED_DEBUG_LIGHT].setSmoothBrightness(!wetActive, args.sampleTime);
 
   float dryOut = audioIn * dryGain;
 

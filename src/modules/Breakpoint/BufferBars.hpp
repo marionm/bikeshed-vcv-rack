@@ -2,7 +2,7 @@
 
 #include "Breakpoint.hpp"
 
-#include <algorithm>
+#include <cmath>
 
 namespace bikeshed {
 namespace breakpoint {
@@ -25,23 +25,23 @@ struct BufferBars : rack::widget::TransparentWidget {
 
 private:
   void drawBars(const DrawArgs& args) {
-    float height = rack::mm2px(4.f);
+    constexpr int segments = 12;
+    float height = rack::mm2px(5.f);
+    float rowGap = rack::mm2px(1.f);
+    float segmentGap = rack::mm2px(.5f);
+    float width = (box.size.x - (segments - 1) * segmentGap) / segments;
     float radius = rack::mm2px(.85f);
     float brightness = rack::settings::rackBrightness;
     NVGcolor fill = nvgRGBA(46, 160, 67, 255.f * (.6f + .4f * brightness));
     NVGcolor track = nvgRGBA(37, 48, 60, 255.f * (.2f + .8f * brightness));
     for (int i = 0; i < 2; ++i) {
-      float y = i * (box.size.y - height);
-      nvgBeginPath(args.vg);
-      nvgRoundedRect(args.vg, 0.f, y, box.size.x, height, radius);
-      nvgFillColor(args.vg, track);
-      nvgFill(args.vg);
-
-      float width = module ? box.size.x * module->getBufferProgress(i) : 0.f;
-      if (width > 0.f) {
+      float y = rowGap + i * (height + rowGap);
+      long litSegments = module ? std::lround(module->getBufferProgress(i) * segments) : 0;
+      for (int segment = 0; segment < segments; ++segment) {
+        float x = segment * (width + segmentGap);
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, 0.f, y, width, height, std::min(radius, width * .5f));
-        nvgFillColor(args.vg, fill);
+        nvgRoundedRect(args.vg, x, y, width, height, radius);
+        nvgFillColor(args.vg, segment < litSegments ? fill : track);
         nvgFill(args.vg);
       }
     }

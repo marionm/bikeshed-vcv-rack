@@ -24,48 +24,39 @@ struct BreakpointDelayKnob : MediumKnob<false, true> {
 struct BreakpointWidget : app::ModuleWidget {
   BreakpointWidget(Module* module) {
     setModule(module);
-    setPanel(createPanel(asset::plugin(pluginInstance, "res/modules/EntropyPool.svg")));
-    auto* bufferBars = createWidget<BufferBars>(mm2px(Vec(12.74f, 28.f)));
-    bufferBars->box.size = mm2px(Vec(132.f, 16.f));
+    setPanel(createPanel(asset::plugin(pluginInstance, "res/modules/Breakpoint.svg")));
+
+    float bottomScrewY = RACK_GRID_HEIGHT - RACK_GRID_WIDTH;
+    addChild(createWidget<ScrewBlack>(Vec(RACK_GRID_WIDTH, 0.f)));
+    addChild(createWidget<ScrewBlack>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0.f)));
+    addChild(createWidget<ScrewBlack>(Vec(RACK_GRID_WIDTH, bottomScrewY)));
+    // The Bikeshed wordmark starts just to the right of this screw.
+    addChild(createWidget<ScrewBlack>(Vec(box.size.x - 5 * RACK_GRID_WIDTH, bottomScrewY)));
+
+    auto* bufferBars = createWidget<BufferBars>(mm2px(Vec(2.600623f, 67.751106f)));
+    bufferBars->box.size = mm2px(Vec(35.437618f, 13.f));
     bufferBars->module = static_cast<Breakpoint*>(module);
     addChild(bufferBars);
 
-    float x = 62.74;
-    float y = 82;
-    float d = 16;
-    addParam(createParamCentered<BreakpointDelayKnob>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::DELAY_PARAM));
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::MIX_PARAM));
-    auto* speedKnob = createParamCentered<MediumKnob<false, false>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SPEED_PARAM);
+    addParam(createParamCentered<BreakpointDelayKnob>(mm2px(Vec(12.82f, 11.449f)), module, Breakpoint::DELAY_PARAM));
+    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(27.82f, 11.449f)), module, Breakpoint::MIX_PARAM));
+    auto* speedKnob = createParamCentered<MediumKnob<false, false>>(mm2px(Vec(12.82f, 32.949f)), module, Breakpoint::SPEED_PARAM);
     speedKnob->addPip(rescale(getDialPositionFromSpeed(-1.f), -1.f, 1.f, 0.f, 1.f));
     speedKnob->addPip(rescale(getDialPositionFromSpeed(1.f), -1.f, 1.f, 0.f, 1.f));
     addParam(speedKnob);
-    addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(x + d * 4, y)), module, Breakpoint::FEEDBACK_PARAM));
+    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(27.82f, 32.949f)), module, Breakpoint::FEEDBACK_PARAM));
+    addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(14.82f, 44.449f)), module, Breakpoint::SPEED_CV_PARAM));
+    addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(25.82f, 44.449f)), module, Breakpoint::FEEDBACK_CV_PARAM));
+    addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(31.32f, 113.115f)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));
 
-    x = 67.74;
-    y = 94.5;
-    d = 11;
-    addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::SPEED_CV_PARAM));
-    addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::FEEDBACK_CV_PARAM));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(14.82f, 60.063f)), module, Breakpoint::SPEED_CV_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(25.82f, 60.063f)), module, Breakpoint::FEEDBACK_CV_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(9.32f, 101.114f)), module, Breakpoint::AUDIO_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(20.32f, 101.114f)), module, Breakpoint::CLOCK_INPUT));
+    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(31.32f, 101.114f)), module, Breakpoint::SYNC_INPUT));
 
-    x = 111.74;
-    addChild(createLightCentered<MediumLight<GreenLight>>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::TRIGGER_DEBUG_LIGHT));
-    addChild(createLightCentered<MediumLight<GreenLight>>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::PLAYING_DEBUG_LIGHT));
-    addChild(createLightCentered<MediumLight<GreenLight>>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::STOPPED_DEBUG_LIGHT));
-
-    x = 12.74;
-    y = 113.115; // Lines up with many VCV plugins
-    d = 11;
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::AUDIO_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::CLOCK_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 2, y)), module, Breakpoint::SYNC_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 3, y)), module, Breakpoint::RESET_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 4, y)), module, Breakpoint::SPEED_CV_INPUT));
-    addInput(createInputCentered<DarkPJ301MPort>(mm2px(Vec(x + d * 5, y)), module, Breakpoint::FEEDBACK_CV_INPUT));
-
-    x = 111.74;
-    addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 0, y)), module, Breakpoint::MIX_OUTPUT));
-    addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(x + d * 1, y)), module, Breakpoint::WET_OUTPUT));
+    addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(9.32f, 113.115f)), module, Breakpoint::WET_OUTPUT));
+    addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(20.32f, 113.115f)), module, Breakpoint::MIX_OUTPUT));
 
   }
   void appendContextMenu(ui::Menu* menu) override {

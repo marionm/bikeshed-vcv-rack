@@ -23,8 +23,7 @@ struct Breakpoint : rack::Module {
     AUDIO_INPUT,
     CLOCK_INPUT,
     SYNC_INPUT,
-    RESET_INPUT,
-    SPEED_CV_INPUT,
+    SPEED_CV_INPUT = 4, // Slot 3 held the former Reset input.
     FEEDBACK_CV_INPUT,
     NUM_INPUTS
   };
@@ -37,10 +36,6 @@ struct Breakpoint : rack::Module {
 
   enum LightId {
     MASK_LIGHT,
-
-    TRIGGER_DEBUG_LIGHT,
-    STOPPED_DEBUG_LIGHT,
-    PLAYING_DEBUG_LIGHT,
     NUM_LIGHTS
   };
 
