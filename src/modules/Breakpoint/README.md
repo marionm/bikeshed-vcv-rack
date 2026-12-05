@@ -6,6 +6,10 @@ Breakpoint captures mono audio continuously through one `Timestretcher` and writ
 
 The knob tooltips and Rack's right-click value editor use the same scales. Delay is in seconds on the internal timer and snaps to whole pulses with Clock patched. Mix, Feedback, and both CV attenuverters use percentages. Playback Speed takes a signed multiplier, so entering `-1` selects 1× reverse. The two dots on either side of noon mark −1× and +1×.
 
+## Buffer bars
+
+The top and bottom bars track the two buffer slots. The capture bar fills from left to right toward the trigger. With Clock patched, its fill estimates the next trigger from the previous cycle length. On the trigger, the bars exchange roles. The playback bar drains from right to left as the read cursor consumes the chunk, so faster playback drains sooner and slower playback may leave some of the bar full at the next handoff.
+
 ## Pitch correction
 
 Pitch Correction is a context-menu toggle. It defaults to on, is saved per module in the patch, and turns back on when the module is initialized. With correction on, stretching preserves the input pitch. With it off, a 2× render rises an octave and a ½× render drops an octave. Reverse uses the same pitch change as forward at the same speed magnitude.

@@ -19,6 +19,10 @@ struct BufferPair {
     return buffers[renderBufferIndex];
   }
 
+  int getCaptureBufferIndex() const {
+    return isOutputSwitchPending() ? pendingRenderBufferIndex : renderBufferIndex;
+  }
+
   void setVarispeed(bool enabled, float requestedSpeed) {
     varispeedEnabled = enabled;
     if (enabled) {
@@ -41,6 +45,18 @@ struct BufferPair {
   double getRemainingPlaybackSampleCount(size_t activeRenderSampleCount) const {
     return getRemainingOutputSampleCount(playbackSamplePosition,
       getAvailablePlaybackSampleCount(activeRenderSampleCount), getPlaybackReadStep());
+  }
+
+  float getPlaybackRemainingFraction(size_t activeRenderSampleCount) const {
+    size_t sampleCount = getAvailablePlaybackSampleCount(activeRenderSampleCount);
+    if (!hasSampleAtPosition(playbackSamplePosition, sampleCount)) {
+      return 0.f;
+    }
+    if (getPlaybackReadStep() < 0.0) {
+      double extent = playbackStartPosition > 0.0 ? playbackStartPosition + 1.0 : sampleCount;
+      return std::min(1.0, (playbackSamplePosition + 1.0) / extent);
+    }
+    return 1.0 - playbackSamplePosition / sampleCount;
   }
 
   bool isPlaybackStillRendering() const {
@@ -126,6 +142,7 @@ struct BufferPair {
         }
       }
     }
+    playbackStartPosition = playbackSamplePosition;
     lastFadeSample = 0.f;
     transitionRemainingSampleCount = transitionSampleCount;
     pendingRenderBufferIndex = 1 - renderBufferIndex;
@@ -229,6 +246,7 @@ private:
   int fadeBufferIndex = -1;
   int pendingRenderBufferIndex = -1;
   double playbackSamplePosition = 0;
+  double playbackStartPosition = 0;
   double fadeSamplePosition = 0;
   size_t fadeSampleCount = 0;
   float lastFadeSample = 0.f;

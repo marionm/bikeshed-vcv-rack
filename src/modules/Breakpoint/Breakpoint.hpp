@@ -55,6 +55,7 @@ struct Breakpoint : rack::Module {
   void setVarispeedEnabled(bool enabled);
   bool getPitchCorrectionEnabled() const;
   void setPitchCorrectionEnabled(bool enabled);
+  float getBufferProgress(int bufferIndex) const;
 
 private:
   float readAudioInput(float sampleTime);
@@ -68,6 +69,7 @@ private:
   bool isWetActive() const;
   void startWetRelease();
   float readWet(float sampleTime);
+  void updateBufferProgress(bool clockConnected, float delay, float sampleTime);
 
   // Supports just under 11 seconds at 192 kHz. Two fixed output generations
   // reserve 16 MiB; the outgoing playback tail is faded inline while its slot
@@ -87,6 +89,7 @@ private:
   float pendingRenderPlaybackSpeed = 1.f;
   std::atomic<bool> varispeedEnabled{false};
   std::atomic<bool> pitchCorrectionEnabled{true};
+  std::atomic<float> bufferProgress[2]{{0.f}, {0.f}};
 
   struct PlaybackFade {
     bool fadeIn = true;

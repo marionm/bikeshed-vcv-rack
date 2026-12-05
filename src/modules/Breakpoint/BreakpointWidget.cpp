@@ -1,5 +1,6 @@
 #include "Breakpoint.hpp"
 #include "ParamQuantities.hpp"
+#include "BufferBars.hpp"
 #include "Bikeshed.hpp"
 #include "components/Knob.hpp"
 
@@ -24,6 +25,10 @@ struct BreakpointWidget : app::ModuleWidget {
   BreakpointWidget(Module* module) {
     setModule(module);
     setPanel(createPanel(asset::plugin(pluginInstance, "res/modules/EntropyPool.svg")));
+    auto* bufferBars = createWidget<BufferBars>(mm2px(Vec(12.74f, 28.f)));
+    bufferBars->box.size = mm2px(Vec(132.f, 16.f));
+    bufferBars->module = static_cast<Breakpoint*>(module);
+    addChild(bufferBars);
 
     float x = 62.74;
     float y = 82;

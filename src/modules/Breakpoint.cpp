@@ -56,12 +56,14 @@ void Breakpoint::process(const ProcessArgs& args) {
     advanceOutputSwitch();
   }
 
+  bool clockConnected = getInput(CLOCK_INPUT).isConnected();
+  float delay = params[DELAY_PARAM].getValue();
   bool trigger = triggerTiming.process(
     inputs[CLOCK_INPUT].getVoltage(),
-    getInput(CLOCK_INPUT).isConnected(),
+    clockConnected,
     inputs[SYNC_INPUT].getVoltage(),
     inputs[RESET_INPUT].getVoltage(),
-    params[DELAY_PARAM].getValue(),
+    delay,
     args.sampleTime
   );
   lights[TRIGGER_DEBUG_LIGHT].setSmoothBrightness(trigger, args.sampleTime);
@@ -72,6 +74,9 @@ void Breakpoint::process(const ProcessArgs& args) {
   }
 
   float wetOut = readWet(args.sampleTime);
+  if (trigger || args.frame % 64 == 0) {
+    updateBufferProgress(clockConnected, delay, args.sampleTime);
+  }
   bool wetActive = isWetActive();
   float dryTarget = (wetActive && masked) ? 0.f : 1.f;
   float dryStep = args.sampleTime / dryFadeTime;
@@ -84,6 +89,18 @@ void Breakpoint::process(const ProcessArgs& args) {
 
   outputs[MIX_OUTPUT].setVoltage(crossfade(dryOut, wetOut, params[MIX_PARAM].getValue()));
   outputs[WET_OUTPUT].setVoltage(wetOut);
+}
+
+void Breakpoint::updateBufferProgress(bool clockConnected, float delay, float sampleTime) {
+  float capture = triggerTiming.getCaptureProgress(clockConnected, delay, previousTriggerInterval * sampleTime);
+  float playback = bufferPair.getPlaybackRemainingFraction(timestretcher.getRenderedSampleCount());
+  int captureIndex = bufferPair.getCaptureBufferIndex();
+  bufferProgress[captureIndex].store(capture, std::memory_order_relaxed);
+  bufferProgress[1 - captureIndex].store(playback, std::memory_order_relaxed);
+}
+
+float Breakpoint::getBufferProgress(int bufferIndex) const {
+  return bufferProgress[bufferIndex].load(std::memory_order_relaxed);
 }
 
 void Breakpoint::onSampleRateChange(const SampleRateChangeEvent& e) {
