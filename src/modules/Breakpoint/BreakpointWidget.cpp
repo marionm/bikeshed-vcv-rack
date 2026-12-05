@@ -30,21 +30,19 @@ struct BreakpointWidget : app::ModuleWidget {
     addChild(createWidget<ScrewBlack>(Vec(RACK_GRID_WIDTH, 0.f)));
     addChild(createWidget<ScrewBlack>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0.f)));
     addChild(createWidget<ScrewBlack>(Vec(RACK_GRID_WIDTH, bottomScrewY)));
-    // The Bikeshed wordmark starts just to the right of this screw.
-    addChild(createWidget<ScrewBlack>(Vec(box.size.x - 5 * RACK_GRID_WIDTH, bottomScrewY)));
 
-    auto* bufferBars = createWidget<BufferBars>(mm2px(Vec(2.600623f, 67.751106f)));
+    auto* bufferBars = createWidget<BufferBars>(mm2px(Vec(2.600623f, 67.501106f)));
     bufferBars->box.size = mm2px(Vec(35.437618f, 13.f));
     bufferBars->module = static_cast<Breakpoint*>(module);
     addChild(bufferBars);
 
-    addParam(createParamCentered<BreakpointDelayKnob>(mm2px(Vec(12.82f, 11.449f)), module, Breakpoint::DELAY_PARAM));
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(27.82f, 11.449f)), module, Breakpoint::MIX_PARAM));
-    auto* speedKnob = createParamCentered<MediumKnob<false, false>>(mm2px(Vec(12.82f, 32.949f)), module, Breakpoint::SPEED_PARAM);
+    addParam(createParamCentered<BreakpointDelayKnob>(mm2px(Vec(11.82f, 11.449f)), module, Breakpoint::DELAY_PARAM));
+    addParam(createParamCentered<MediumKnob<>>(mm2px(Vec(28.82f, 11.449f)), module, Breakpoint::MIX_PARAM));
+    auto* speedKnob = createParamCentered<MediumKnob<false, false>>(mm2px(Vec(11.82f, 32.949f)), module, Breakpoint::SPEED_PARAM);
     speedKnob->addPip(rescale(getDialPositionFromSpeed(-1.f), -1.f, 1.f, 0.f, 1.f));
     speedKnob->addPip(rescale(getDialPositionFromSpeed(1.f), -1.f, 1.f, 0.f, 1.f));
     addParam(speedKnob);
-    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(27.82f, 32.949f)), module, Breakpoint::FEEDBACK_PARAM));
+    addParam(createParamCentered<MediumKnob<false, true>>(mm2px(Vec(28.82f, 32.949f)), module, Breakpoint::FEEDBACK_PARAM));
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(14.82f, 44.449f)), module, Breakpoint::SPEED_CV_PARAM));
     addParam(createParamCentered<SmallKnob<>>(mm2px(Vec(25.82f, 44.449f)), module, Breakpoint::FEEDBACK_CV_PARAM));
     addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(31.32f, 113.115f)), module, Breakpoint::MASK_PARAM, Breakpoint::MASK_LIGHT));

@@ -26,6 +26,7 @@ struct BufferBars : rack::widget::TransparentWidget {
 private:
   void drawBars(const DrawArgs& args) {
     constexpr int segments = 12;
+    constexpr int previewLitSegments[] = {8, 4};
     float height = rack::mm2px(5.f);
     float rowGap = rack::mm2px(1.f);
     float segmentGap = rack::mm2px(.5f);
@@ -36,11 +37,14 @@ private:
     NVGcolor track = nvgRGBA(37, 48, 60, 255.f * (.2f + .8f * brightness));
     for (int i = 0; i < 2; ++i) {
       float y = rowGap + i * (height + rowGap);
-      long litSegments = module ? std::lround(module->getBufferProgress(i) * segments) : 0;
+      long litSegments = module ? std::lround(module->getBufferProgress(i) * segments) : previewLitSegments[i];
       for (int segment = 0; segment < segments; ++segment) {
         float x = segment * (width + segmentGap);
+        float leftRadius = segment == 0 ? radius : 0.f;
+        float rightRadius = segment == segments - 1 ? radius : 0.f;
         nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, x, y, width, height, radius);
+        nvgRoundedRectVarying(args.vg, x, y, width, height,
+          leftRadius, rightRadius, rightRadius, leftRadius);
         nvgFillColor(args.vg, segment < litSegments ? fill : track);
         nvgFill(args.vg);
       }
