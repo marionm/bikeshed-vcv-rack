@@ -1,5 +1,16 @@
 # Bikeshed VCV Rack plugin changelog
 
+## 2.2.0
+
+### Breakpoint
+
+- New module, a time-stretched buffer delay with adjustable playback speed
+
+### Entropy Pool and Entropy Puddle
+
+- Better module descriptions
+- SVG tweaks
+
 ## 2.1.2
 
 ### Entropy Pool and Entropy Puddle
