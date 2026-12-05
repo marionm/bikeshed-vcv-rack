@@ -1,5 +1,8 @@
 # Bikeshed VCV Rack plugin
 
+## [Breakpoint](./doc/Breakpoint.md) - Time-stretched buffer delay
+[<img src="./doc/Breakpoint.png" height="480" title="Breakpoint">](./doc/Breakpoint.md)
+
 ## [Entropy Pool](./doc/EntropyPool.md) - Indexable randomness
 [<img src="./doc/EntropyPool.png" height="480" title="Entropy Pool">](./doc/EntropyPool.md)
 
